@@ -1440,24 +1440,24 @@ grid_IRS_usage_2021 <- crop(IRS_intervention_2021, grid_vect)
 grid_IRS_usage_2021 <- mask(grid_IRS_usage_2021, grid_vect)
 
 # 1. Zones: 5x5 km squares for survey sites and for grid cells
-crs_m <- "+proj=laea +lat_0=2 +lon_0=20 +datum=WGS84 +units=m +no_defs"
+crs_m   <- "+proj=laea +lat_0=2 +lon_0=20 +datum=WGS84 +units=m +no_defs"
 pts_m   <- st_transform(grid_sf, crs_m)
 zones_s <- st_buffer(pts_m, dist = 2500, endCapStyle = "SQUARE")   # square centred on each site
 zones_s <- zones_s |> st_transform(4326)
 
-grid_ITN_usage_2021_df <- exact_extract(itn_est,  zones_s, fun = "mean", progress = TRUE)
-grid_IRS_usage_2021_df <- exact_extract(grid_IRS_usage_2021,  zones_s, fun = "mean", progress = TRUE)
-grid_pop_density_2020_df <- exact_extract(grid_pop,  zones_s, fun = "mean", progress = TRUE)
-grid_rainfall_2021_df    <- exact_extract(grid_rainfall_2021, zones_s, fun = "mean", progress = TRUE)
-grid_temperature_2021_df <- exact_extract(grid_temperature_2021, zones_s, fun = "mean", progress = TRUE)
-ndvi_vals_grid_monthly <- exact_extract(grid_NDVI, zones_s, fun = "mean", progress = TRUE)
-ndvi_mean_grid <- apply(ndvi_vals_grid_monthly[,-1], 1, mean, na.rm = TRUE, weights = TRUE)
-elevation_grid_df <- exact_extract(grid_elevation, zones_s, fun = "mean", progress = TRUE)
-grid_land_cover_water_df <- exact_extract(grid_land_cover_water, zones_s, fun = "mean", progress = TRUE)
-grid_land_cover_built_df <- exact_extract(grid_land_cover_built, zones_s, fun = "mean", progress = TRUE)
+grid_ITN_usage_2021_df      <- exact_extract(itn_est,  zones_s, fun = "mean", progress = TRUE)
+grid_IRS_usage_2021_df      <- exact_extract(grid_IRS_usage_2021,  zones_s, fun = "mean", progress = TRUE)
+grid_pop_density_2020_df    <- exact_extract(grid_pop,  zones_s, fun = "mean", progress = TRUE)
+grid_rainfall_2021_df       <- exact_extract(grid_rainfall_2021, zones_s, fun = "mean", progress = TRUE)
+grid_temperature_2021_df    <- exact_extract(grid_temperature_2021, zones_s, fun = "mean", progress = TRUE)
+ndvi_vals_grid_monthly      <- exact_extract(grid_NDVI, zones_s, fun = "mean", progress = TRUE)
+ndvi_mean_grid              <- apply(ndvi_vals_grid_monthly[,-1], 1, mean, na.rm = TRUE, weights = TRUE)
+elevation_grid_df           <- exact_extract(grid_elevation, zones_s, fun = "mean", progress = TRUE)
+grid_land_cover_water_df    <- exact_extract(grid_land_cover_water, zones_s, fun = "mean", progress = TRUE)
+grid_land_cover_built_df    <- exact_extract(grid_land_cover_built, zones_s, fun = "mean", progress = TRUE)
 grid_land_cover_cropland_df <- exact_extract(grid_land_cover_cropland, zones_s, fun = "mean", progress = TRUE)
-grid_land_cover_trees_df <- exact_extract(grid_land_cover_trees, zones_s, fun = "mean", progress = TRUE)
-grid_land_cover_wetland_df <- exact_extract(grid_land_cover_wetland, zones_s, fun = "mean", progress = TRUE)
+grid_land_cover_trees_df    <- exact_extract(grid_land_cover_trees, zones_s, fun = "mean", progress = TRUE)
+grid_land_cover_wetland_df  <- exact_extract(grid_land_cover_wetland, zones_s, fun = "mean", progress = TRUE)
 
 # Distance to water
 
@@ -1483,18 +1483,18 @@ xyz_lake <- densify_xyz(shores, spacing_m)
 grid_sf$dist_to_water <- zone_dist(st_centroid(pts_m),  crs_m)
 
 grid_sf <- grid_sf %>% 
-  mutate(annual_rainfall_2021 = grid_rainfall_2021_df,
+  mutate(annual_rainfall_2021    = grid_rainfall_2021_df,
          annual_temperature_2021 = grid_temperature_2021_df,
          elevation               = elevation_grid_df,
-         vegetation_index = ndvi_mean_grid,
-         pop_density_2020 = grid_pop_density_2020_df,
-         lc_cropland = grid_land_cover_cropland_df,
-         lc_water = grid_land_cover_water_df,
-         lc_wetland = grid_land_cover_wetland_df,
-         lc_built = grid_land_cover_built_df,
-         lc_trees = grid_land_cover_trees_df,
-         annual_ITN_usage_2021 = grid_ITN_usage_2021_df,
-         annual_IRS_usage_2021 = grid_IRS_usage_2021_df) 
+         vegetation_index        = ndvi_mean_grid,
+         pop_density_2020        = grid_pop_density_2020_df,
+         lc_cropland             = grid_land_cover_cropland_df,
+         lc_water                = grid_land_cover_water_df,
+         lc_wetland              = grid_land_cover_wetland_df,
+         lc_built                = grid_land_cover_built_df,
+         lc_trees                = grid_land_cover_trees_df,
+         annual_ITN_usage_2021   = grid_ITN_usage_2021_df,
+         annual_IRS_usage_2021   = grid_IRS_usage_2021_df) 
 
 
 
@@ -1508,6 +1508,7 @@ for (col in numeric_cols) {
 st_write(grid_sf, "data/Africa_data/Country_level_data/grid_data_for_prediction_sf.gpkg",
          append = FALSE)
 
+grid_sf <- st_read("data/Africa_data/Country_level_data/grid_data_for_prediction_sf.gpkg")
 ################################################################################
 #                 case of grid cells at continental level                      #
 ################################################################################
@@ -1544,7 +1545,7 @@ africa_rainfall_2021 <- rast(path1)
 africa_temperature_2021 <- rast(path2)
 africa_pop <- rast("data/Africa_data/pop_density/gpw_v4_population_density_rev11_2020_30_sec.tif")
 africa_elevation <- rast("data/Africa_data/elevation/wc2.1_30s_elev.tif")
-africa_ndvi_stack<- rast(ndvi_files)
+africa_ndvi_stack <- rast(ndvi_files)
 
 vect_grid <- vect(grid_sf_africa |> st_transform(4326))
 
@@ -1598,7 +1599,7 @@ africa_IRS_intervention_2021_df <- exact_extract(africa_IRS_intervention_2021,
 africa_pop_density_2020_df <- exact_extract(africa_pop_2020,  
                                             zones_s, fun = "mean", progress = TRUE)
 africa_rainfall_2021_df    <- exact_extract(africa_rainfall_2021, 
-                                            zones_s, fun = "mean", progress = TRUE)
+                                            zones_s, fun = "sum", progress = TRUE)
 africa_temperature_2021_df <- exact_extract(africa_temperature_2021, 
                                             zones_s, fun = "mean", progress = TRUE)
 
@@ -1668,3 +1669,560 @@ for (col in numeric_cols) {
 }
 
 st_write(grid_sf_africa, "data/Africa_data/grid_data_for_prediction_sf.gpkg", append = FALSE)
+
+
+################################################################################
+#                  extraction for spatio-temporal analysis                     #
+################################################################################
+
+data_base_final <- st_read("data/Africa_spatiotemporal_data/data_base_final.gpkg")
+shp_africa_sf <- st_read("data/Africa_data/shp_africa/Africa_simplified.shp") 
+shp_africa <- vect(shp_africa_sf)   
+
+pop_files  <- list.files("data/Africa_spatiotemporal_data/Pop_data/",  pattern = "^global_pop_.*\\.tif$", full.names = TRUE)
+ndvi_files <- list.files("data/Africa_spatiotemporal_data/NDVI/", pattern = "NDVI.*\\.tif$", full.names = TRUE)
+rain_files <- list.files("data/Africa_spatiotemporal_data/Rainfall/", pattern = "^CHIRPS", full.names = TRUE)
+temp_files <- list.files("data/Africa_spatiotemporal_data/Temperature/", pattern = "^ERA5_LAND", full.names = TRUE)
+itn_files  <- list.files("data/Africa_spatiotemporal_data/ITN_2016_2023/", pattern = "^2025_GBD2024_Africa_.*\\.tif$", full.names = TRUE)
+irs_files  <- list.files("data/Africa_spatiotemporal_data/IRS_2016_2023/", pattern = "^2025_GBD2024_Africa_.*\\.tif$", full.names = TRUE)
+
+static_files <- c(
+  built        = "data/Africa_spatiotemporal_data/landuse/WorldCover_built_30s.tif",
+  trees        = "data/Africa_spatiotemporal_data/landuse/WorldCover_trees_30s.tif",
+  cropland     = "data/Africa_spatiotemporal_data/landuse/WorldCover_cropland_30s.tif",
+  water        = "data/Africa_spatiotemporal_data/landuse/WorldCover_water_30s.tif",
+  wetland      = "data/Africa_spatiotemporal_data/landuse/WorldCover_wetland_30s.tif",
+  elev         = "data/Africa_spatiotemporal_data/elevation//wc2.1_30s_elev.tif",
+  dist_to_city = "data/Africa_spatiotemporal_data/Proximity_to_pop_ares/201501_Global_Travel_Time_to_Cities_2015/201501_Global_Travel_Time_to_Cities_2015.tif"
+)
+
+
+
+extract_covariate <- function(dat, files, year_regex, shp_africa, varname,
+                              time_fun   = c("mean", "sum"),   # aggregation over time within a year
+                              buffer_fun = c("mean", "sum"),   # aggregation over space within the buffer
+                              buffer_m   = 5000,
+                              scale = 1,            # value  scale 
+                              na_as_zero = FALSE,              # No Data -> 0 (for constrained population)
+                              lon_col = "lon", lat_col = "lat", year_col = "year",
+                              out_dir = NULL) {                # optional: save annual Africa rasters
+  
+  time_fun   <- match.arg(time_fun)
+  buffer_fun <- match.arg(buffer_fun)
+  
+  if (inherits(shp_africa, "sf")) shp_africa <- terra::vect(shp_africa)
+  if (!is.null(out_dir)) dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+  
+  # Year of each file, read from its name
+  m <- regmatches(basename(files), regexec(year_regex, basename(files)))
+  file_year <- vapply(m, function(x) if (length(x) >= 2) as.integer(x[2]) else NA_integer_,
+                      integer(1))
+  if (all(is.na(file_year))) stop("year_regex matches none of the file names for ", varname)
+  
+  lon <- dat[[lon_col]]; lat <- dat[[lat_col]]; yr_dat <- dat[[year_col]]
+  valid <- !is.na(lon) & !is.na(lat) & !is.na(yr_dat)
+  out <- rep(NA_real_, nrow(dat))
+  
+  for (yr in sort(unique(yr_dat[valid]))) {
+    
+    f <- files[which(file_year == yr)]
+    if (length(f) == 0) {
+      warning("No file for ", varname, " in ", yr, ": those rows stay NA")
+      next
+    }
+    
+    # 1. Stack all layers of the year, crop + mask to Africa
+    r   <- terra::rast(f)
+    terra::NAflag(r) <- -9999
+    shp <- terra::project(shp_africa, terra::crs(r))
+    r   <- terra::mask(terra::crop(r, shp), shp)
+    
+    # 2. One annual layer (mean or sum over months/days), then rescale
+    r <- terra::app(r, fun = time_fun, na.rm = TRUE)
+    r <- r * scale 
+    names(r) <- varname
+    
+    if (!is.null(out_dir))
+      terra::writeRaster(r, file.path(out_dir, paste0(varname, "_", yr, ".tif")),
+                         overwrite = TRUE)
+    
+    # 3. Buffers around the sites sampled in that year
+    idx <- which(valid & yr_dat == yr)
+    pts <- terra::vect(cbind(lon[idx], lat[idx]), crs = "EPSG:4326")
+    buf <- terra::buffer(pts, width = buffer_m)
+    buf <- terra::project(buf, terra::crs(r))
+    
+    # 4. Extract with the fraction of each cell covered by the buffer
+    ex  <- terra::extract(r, buf, exact = TRUE)
+    v   <- ex[[2]]
+    w   <- ex$fraction
+    ok  <- !is.na(v)
+    num <- rowsum(ifelse(ok, v * w, 0), ex$ID)
+    den <- rowsum(ifelse(ok, w, 0),     ex$ID)
+    
+    val <- if (buffer_fun == "sum") num[, 1] else num[, 1] / den[, 1]
+    val[den[, 1] == 0] <- if (buffer_fun == "sum" && na_as_zero) 0 else NA_real_
+    
+    out[idx[as.integer(rownames(num))]] <- val
+  }
+  
+  dat[[varname]] <- out
+  dat
+}
+
+extract_static <- function(dat, files, shp_africa,
+                           buffer_fun = "mean",      # one value for all, or a named vector
+                           buffer_m   = 2500,
+                           scale = 1, offset = 0,
+                           lon_col = "lon", lat_col = "lat",
+                           out_dir = NULL) {         # optional: save cropped Africa rasters
+  
+  # files must be a NAMED vector: names become the new column names
+  if (is.null(names(files)) || any(names(files) == ""))
+    stop("'files' must be a named vector, e.g. c(trees = 'path/trees.tif', ...)")
+  
+  if (inherits(shp_africa, "sf")) shp_africa <- terra::vect(shp_africa)
+  if (!is.null(out_dir)) dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+  
+  # buffer_fun can be a single value or named per variable
+  if (length(buffer_fun) == 1) buffer_fun <- setNames(rep(buffer_fun, length(files)), names(files))
+  stopifnot(all(names(files) %in% names(buffer_fun)))
+  stopifnot(all(buffer_fun %in% c("mean", "sum")))
+  
+  lon <- dat[[lon_col]]; lat <- dat[[lat_col]]
+  valid <- !is.na(lon) & !is.na(lat)
+  
+  # Unique sites only: buffers are built once
+  key    <- paste(lon, lat)
+  ukey   <- unique(key[valid])
+  first  <- match(ukey, key)                       # one row per unique site
+  pts    <- terra::vect(cbind(lon[first], lat[first]), crs = "EPSG:4326")
+  buf0   <- terra::buffer(pts, width = buffer_m, capstyle = "square")
+  
+  for (v in names(files)) {
+    
+    f <- files[[v]]
+    if (!file.exists(f)) { warning("File not found for ", v, ": ", f); next }
+    
+    # 1. Crop + mask to Africa
+    r   <- terra::rast(f)
+    shp <- terra::project(shp_africa, terra::crs(r))
+    r   <- terra::mask(terra::crop(r, shp), shp)
+    r   <- r[[1]] * scale + offset
+    names(r) <- v
+    
+    if (!is.null(out_dir))
+      terra::writeRaster(r, file.path(out_dir, paste0(v, "_Africa.tif")), overwrite = TRUE)
+    
+    # 2. Extract in the buffer, weighted by the fraction of each cell covered
+    buf <- terra::project(buf0, terra::crs(r))
+    ex  <- terra::extract(r, buf, exact = TRUE)
+    val <- ex[[2]]; w <- ex$fraction; ok <- !is.na(val)
+    
+    num <- rowsum(ifelse(ok, val * w, 0), ex$ID)
+    den <- rowsum(ifelse(ok, w, 0),       ex$ID)
+    
+    res <- if (buffer_fun[[v]] == "sum") num[, 1] else num[, 1] / den[, 1]
+    res[den[, 1] == 0] <- NA_real_
+    
+    site_val <- rep(NA_real_, length(ukey))
+    site_val[as.integer(rownames(num))] <- res
+    
+    # 3. Give each row the value of its site
+    dat[[v]] <- NA_real_
+    dat[[v]][valid] <- site_val[match(key[valid], ukey)]
+  }
+  dat
+}
+
+data_base_final_sp     <- as(data_base_final, "Spatial")
+
+coords_data<- coordinates(data_base_final_sp)
+data_base_final$lon <- coords_data[,1]
+data_base_final$lat <- coords_data[,2]
+
+data_base_final_1 <- data_base_final |>
+  extract_covariate(files = pop_files,  year_regex = "global_pop_(\\d{4})_",
+                    shp_africa = shp_africa, varname = "pop",
+                    time_fun = "mean", buffer_fun = "sum", na_as_zero = TRUE,
+                    lon_col = "lon", lat_col = "lat") |>
+  extract_covariate(files = ndvi_files, year_regex = "NDVI_(\\d{4})\\d{4}T",
+                    shp_africa = shp_africa, varname = "ndvi",
+                    time_fun = "mean", buffer_fun = "mean", scale = 1,
+                    lon_col = "lon", lat_col = "lat") |>
+  extract_covariate(files = rain_files, year_regex = "precipitation_(\\d{4})-",
+                    shp_africa = shp_africa, varname = "rain",
+                    time_fun = "sum", buffer_fun = "mean",
+                    lon_col = "lon", lat_col = "lat") |>
+  extract_covariate(files = temp_files, year_regex = "temperature_2m_(\\d{4})-",
+                    shp_africa = shp_africa, varname = "temp",
+                    time_fun = "mean", buffer_fun = "mean",
+                    lon_col = "lon", lat_col = "lat")|>
+  extract_covariate(files = itn_files, year_regex = "2025_GBD2024_Africa_ITN_(\\d{4})",
+                    shp_africa = shp_africa, varname = "itn",
+                    time_fun = "mean", buffer_fun = "mean",
+                    lon_col = "lon", lat_col = "lat")|>
+  extract_covariate(files = irs_files, year_regex = "2025_GBD2024_Africa_IRS_(\\d{4})",
+                    shp_africa = shp_africa, varname = "irs",
+                    time_fun = "mean", buffer_fun = "mean",
+                    lon_col = "lon", lat_col = "lat")
+
+
+
+data_base_final_1 <- extract_static(
+  dat        = data_base_final_1,
+  files      = static_files,
+  shp_africa = shp_africa,
+  buffer_fun = "mean",
+  lon_col    = "lon",
+  lat_col    = "lat"
+)
+
+# distance to water
+
+wkt <- st_as_text(st_as_sfc(st_bbox(shp_africa_sf)))
+crs_m <- "+proj=laea +lat_0=2 +lon_0=20 +datum=WGS84 +units=m +no_defs"
+pts_m   <- st_transform(data_base_final_1, crs_m)
+
+
+rivers <- st_read("data/HydroRIVERS_v10_af_shp/HydroRIVERS_v10_af.shp",
+                  wkt_filter = wkt)
+rivers <- rivers[rivers$ORD_STRA >= min_order, ] |> st_geometry()
+
+lakes <- st_read("data/HydroLAKES_polys_v10_shp/HydroLAKES_polys_v10.shp",
+                 wkt_filter = wkt)
+lakes_geom <- st_make_valid(st_geometry(lakes))
+shores <- st_boundary(lakes_geom)             # turns each polygon into its outline (a line)
+shores <- shores[!st_is_empty(shores)]
+shores <- st_cast(shores, "MULTILINESTRING")  # makes all the outlines one geometry type
+
+xyz_riv  <- densify_xyz(rivers, spacing_m)
+xyz_lake <- densify_xyz(shores, spacing_m)
+
+
+data_base_final_1$dist_to_water <- zone_dist(st_centroid(pts_m),  crs_m)
+
+# filling missing values
+numeric_cols <- names(data_base_final_1)[sapply(data_base_final_1, is.numeric)]
+
+for (col in numeric_cols) {
+  data_base_final_1 <- fill_by_nearest(data_base_final_1, col)
+}
+
+st_write(data_base_final_1, "data/Africa_spatiotemporal_data/data_base_sample.gpkg", append = FALSE)
+
+############################ prediction grid ###################################
+
+bbox <- st_bbox(shp_africa_sf |> st_transform(3857))
+
+grid_5km_africa <- st_make_grid(
+  st_as_sfc(bbox),
+  cellsize = 5000,
+  what = "centers"
+)
+
+grid_sf_africa <- st_sf(geometry = grid_5km_africa)
+grid_sf_africa <- st_filter(grid_sf_africa, shp_africa_sf|> st_transform(3857))
+
+# 1. Add a cell ID (the grid only has geometry)
+grid_sf_africa$cell <- seq_len(nrow(grid_sf_africa))
+
+# 2. Centroids in the grid's own CRS (3857), then transform to lon/lat
+cent <- st_centroid(st_geometry(grid_sf_africa)) |>
+  st_transform(4326) |>
+  st_coordinates()
+
+grid_sf_africa$lon <- cent[, 1]
+grid_sf_africa$lat <- cent[, 2]
+
+cells <- vect(grid_sf_africa)            # polygons, used for extraction
+years <- 2016:2023
+
+grid_year <- expand_grid(cell = grid_sf_africa$cell, year = years)
+
+# Weighted mean or sum of raster values inside each polygon (same logic as the buffers)
+cell_extract <- function(r, cells, fun = "mean", na_as_zero = FALSE) {
+  ex  <- terra::extract(r, cells, fun = fun, exact = TRUE, na.rm = TRUE)
+  res <- ex[[2]]
+  if (fun == "sum" && na_as_zero) res[is.na(res)] <- 0
+  res
+}
+
+grid_time_covariate <- function(cells, files, year_regex, varname,
+                                time_fun = c("mean", "sum"),
+                                cell_fun = c("mean", "sum"),
+                                scale = 1, offset = 0, na_as_zero = FALSE) {
+  time_fun <- match.arg(time_fun); cell_fun <- match.arg(cell_fun)
+  
+  m <- regmatches(basename(files), regexec(year_regex, basename(files)))
+  file_year <- vapply(m, function(x) if (length(x) >= 2) as.integer(x[2]) else NA_integer_, integer(1))
+  
+  res <- list()
+  for (yr in sort(unique(na.omit(file_year)))) {
+    f <- files[which(file_year == yr)]
+    
+    # unzip archives if needed
+    f <- unlist(lapply(f, function(x) {
+      if (grepl("\\.zip$", x, ignore.case = TRUE)) {
+        d <- file.path(dirname(x), "unzipped", tools::file_path_sans_ext(basename(x)))
+        if (!dir.exists(d)) unzip(x, exdir = d)
+        list.files(d, pattern = "\\.tiff?$", full.names = TRUE, recursive = TRUE, ignore.case = TRUE)
+      } else x
+    }))
+    
+    r  <- terra::rast(f)
+    terra::NAflag(r) <- -9999
+    cl <- terra::project(cells, terra::crs(r))
+    r  <- terra::crop(r, terra::ext(cl) + 0.1)         # crop only: keeps coastal cells
+    r  <- terra::app(r, fun = time_fun, na.rm = TRUE) * scale + offset
+    
+    res[[as.character(yr)]] <- data.frame(
+      cell = cells$cell, year = yr,
+      value = cell_extract(r, cl, cell_fun, na_as_zero))
+    message(varname, " ", yr, " done")
+  }
+  out <- dplyr::bind_rows(res)
+  names(out)[3] <- varname
+  out
+}
+
+grid_static_covariate <- function(cells, files, cell_fun = "mean") {   # files: named vector
+  out <- data.frame(cell = cells$cell)
+  for (v in names(files)) {
+    r  <- terra::rast(files[[v]])
+    cl <- terra::project(cells, terra::crs(r))
+    r  <- terra::crop(r, terra::ext(cl) + 0.1)
+    out[[v]] <- cell_extract(r[[1]], cl, cell_fun)
+  }
+  out
+}
+
+
+pop  <- grid_time_covariate(cells, pop_files,  "global_pop_(\\d{4})_",   "pop",
+                            time_fun = "mean", cell_fun = "sum", na_as_zero = TRUE)
+ndvi <- grid_time_covariate(cells, ndvi_files, "NDVI_(\\d{4})\\d{4}T",   "ndvi",
+                            time_fun = "mean", cell_fun = "mean", scale = 1)
+rain <- grid_time_covariate(cells, rain_files, "precipitation_(\\d{4})-", "rain",
+                            time_fun = "sum",  cell_fun = "mean")
+temp <- grid_time_covariate(cells, temp_files, "temperature_2m_(\\d{4})-", "temp",
+                            time_fun = "mean", cell_fun = "mean", offset = 0)  # check unit first
+itn <- grid_time_covariate(cells, itn_files, "2025_GBD2024_Africa_ITN_(\\d{4})", "itn",
+                            time_fun = "mean", cell_fun = "mean", offset = 0)  # check unit first
+irs <- grid_time_covariate(cells, irs_files, "2025_GBD2024_Africa_IRS_(\\d{4})", "irs",
+                            time_fun = "mean", cell_fun = "mean", offset = 0)  # check unit first
+
+static <- grid_static_covariate(cells, static_files)
+
+grid_year <- grid_year |>
+  left_join(pop,  by = c("cell", "year")) |>
+  left_join(ndvi, by = c("cell", "year")) |>
+  left_join(rain, by = c("cell", "year")) |>
+  left_join(temp, by = c("cell", "year")) |>
+  left_join(itn, by = c("cell", "year")) |>
+  left_join(irs, by = c("cell", "year")) |>
+  left_join(static, by = "cell")
+
+# distance to water
+
+
+# ------------------------------------------------------------------
+# Data (all in EPSG:4326)
+# ------------------------------------------------------------------
+wkt <- st_as_text(st_as_sfc(st_bbox(shp_africa_sf)))
+crs_m <- "+proj=laea +lat_0=2 +lon_0=20 +datum=WGS84 +units=m +no_defs"
+pts_m   <- st_transform(grid_sf_africa, crs_m)
+
+
+rivers <- st_read("data/HydroRIVERS_v10_af_shp/HydroRIVERS_v10_af.shp",
+                  wkt_filter = wkt)
+rivers <- rivers[rivers$ORD_STRA >= min_order, ] |> st_geometry()
+
+lakes <- st_read("data/HydroLAKES_polys_v10_shp/HydroLAKES_polys_v10.shp",
+                 wkt_filter = wkt)
+lakes_geom <- st_make_valid(st_geometry(lakes))
+shores <- st_boundary(lakes_geom)             # turns each polygon into its outline (a line)
+shores <- shores[!st_is_empty(shores)]
+shores <- st_cast(shores, "MULTILINESTRING")  # makes all the outlines one geometry type
+
+xyz_riv  <- densify_xyz(rivers, spacing_m)
+xyz_lake <- densify_xyz(shores, spacing_m)
+
+
+grid_sf_africa$dist_to_water <- zone_dist(st_centroid(pts_m),  crs_m)
+
+
+grid_year_1 <- grid_year |> 
+  left_join(grid_sf_africa |> select(cell, dist_to_water), by = "cell") |> st_as_sf()
+
+# filling missing values
+numeric_cols <- names(grid_year_1)[sapply(grid_year_1, is.numeric)]
+
+for (col in numeric_cols) {
+  grid_year_1 <- fill_by_nearest(grid_year_1, col)
+}
+
+st_write(grid_year_1, "data/Africa_spatiotemporal_data/grid_data_for_prediction_sf.gpkg", append = FALSE)
+
+
+###################### prediction grid for sampled countries ###################
+
+country_list <- c("Ghana", "Gabon", "Uganda", "Benin", "Central African Republic",
+                  "Sierra Leone", "Kenya", "Tanzania", "Cameroon", "Niger",
+                  "Congo - Kinshasa", "Congo - Brazzaville", "Nigeria")
+
+shp_countries <- shp_africa_sf |> filter(country %in% country_list) |> 
+  select(country, shapeName, geometry) |> 
+  rename(district = shapeName)
+
+shp_countries$country_id <- as.integer(as.factor(shp_countries$country))
+
+bbox <- st_bbox(shp_countries |> st_transform(3857))
+
+grid_5km_africa <- st_make_grid(
+  st_as_sfc(bbox),
+  cellsize = 5000,
+  what = "centers"
+)
+
+grid_sf_africa <- st_sf(geometry = grid_5km_africa)
+grid_sf_africa <- st_intersection(grid_sf_africa, shp_countries|> st_transform(3857))
+
+# 1. Add a cell ID (the grid only has geometry)
+grid_sf_africa$cell <- seq_len(nrow(grid_sf_africa))
+
+# 2. Centroids in the grid's own CRS (3857), then transform to lon/lat
+cent <- st_centroid(st_geometry(grid_sf_africa)) |>
+  st_transform(4326) |>
+  st_coordinates()
+
+grid_sf_africa$lon <- cent[, 1]
+grid_sf_africa$lat <- cent[, 2]
+
+cells <- vect(grid_sf_africa)            # polygons, used for extraction
+years <- 2016:2023
+
+grid_year <- expand_grid(cell = grid_sf_africa$cell, year = years)
+
+# Weighted mean or sum of raster values inside each polygon (same logic as the buffers)
+cell_extract <- function(r, cells, fun = "mean", na_as_zero = FALSE) {
+  ex  <- terra::extract(r, cells, fun = fun, exact = TRUE, na.rm = TRUE)
+  res <- ex[[2]]
+  if (fun == "sum" && na_as_zero) res[is.na(res)] <- 0
+  res
+}
+
+grid_time_covariate <- function(cells, files, year_regex, varname,
+                                time_fun = c("mean", "sum"),
+                                cell_fun = c("mean", "sum"),
+                                scale = 1, offset = 0, na_as_zero = FALSE) {
+  time_fun <- match.arg(time_fun); cell_fun <- match.arg(cell_fun)
+  
+  m <- regmatches(basename(files), regexec(year_regex, basename(files)))
+  file_year <- vapply(m, function(x) if (length(x) >= 2) as.integer(x[2]) else NA_integer_, integer(1))
+  
+  res <- list()
+  for (yr in sort(unique(na.omit(file_year)))) {
+    f <- files[which(file_year == yr)]
+    
+    # unzip archives if needed
+    f <- unlist(lapply(f, function(x) {
+      if (grepl("\\.zip$", x, ignore.case = TRUE)) {
+        d <- file.path(dirname(x), "unzipped", tools::file_path_sans_ext(basename(x)))
+        if (!dir.exists(d)) unzip(x, exdir = d)
+        list.files(d, pattern = "\\.tiff?$", full.names = TRUE, recursive = TRUE, ignore.case = TRUE)
+      } else x
+    }))
+    
+    r  <- terra::rast(f)
+    terra::NAflag(r) <- -9999
+    cl <- terra::project(cells, terra::crs(r))
+    r  <- terra::crop(r, terra::ext(cl) + 0.1)         # crop only: keeps coastal cells
+    r  <- terra::app(r, fun = time_fun, na.rm = TRUE) * scale + offset
+    
+    res[[as.character(yr)]] <- data.frame(
+      cell = cells$cell, year = yr,
+      value = cell_extract(r, cl, cell_fun, na_as_zero))
+    message(varname, " ", yr, " done")
+  }
+  out <- dplyr::bind_rows(res)
+  names(out)[3] <- varname
+  out
+}
+
+grid_static_covariate <- function(cells, files, cell_fun = "mean") {   # files: named vector
+  out <- data.frame(cell = cells$cell)
+  for (v in names(files)) {
+    r  <- terra::rast(files[[v]])
+    cl <- terra::project(cells, terra::crs(r))
+    r  <- terra::crop(r, terra::ext(cl) + 0.1)
+    out[[v]] <- cell_extract(r[[1]], cl, cell_fun)
+  }
+  out
+}
+
+
+pop  <- grid_time_covariate(cells, pop_files,  "global_pop_(\\d{4})_",   "pop",
+                            time_fun = "mean", cell_fun = "sum", na_as_zero = TRUE)
+ndvi <- grid_time_covariate(cells, ndvi_files, "NDVI_(\\d{4})\\d{4}T",   "ndvi",
+                            time_fun = "mean", cell_fun = "mean", scale = 1)
+rain <- grid_time_covariate(cells, rain_files, "precipitation_(\\d{4})-", "rain",
+                            time_fun = "sum",  cell_fun = "mean")
+temp <- grid_time_covariate(cells, temp_files, "temperature_2m_(\\d{4})-", "temp",
+                            time_fun = "mean", cell_fun = "mean", offset = 0)  # check unit first
+itn <- grid_time_covariate(cells, itn_files, "2025_GBD2024_Africa_ITN_(\\d{4})", "itn",
+                           time_fun = "mean", cell_fun = "mean", offset = 0)  # check unit first
+irs <- grid_time_covariate(cells, irs_files, "2025_GBD2024_Africa_IRS_(\\d{4})", "irs",
+                           time_fun = "mean", cell_fun = "mean", offset = 0)  # check unit first
+
+static <- grid_static_covariate(cells, static_files)
+
+grid_year <- grid_year |>
+  left_join(pop,  by = c("cell", "year")) |>
+  left_join(ndvi, by = c("cell", "year")) |>
+  left_join(rain, by = c("cell", "year")) |>
+  left_join(temp, by = c("cell", "year")) |>
+  left_join(itn, by = c("cell", "year")) |>
+  left_join(irs, by = c("cell", "year")) |>
+  left_join(static, by = "cell")
+
+# distance to water
+
+
+# ------------------------------------------------------------------
+# Data (all in EPSG:4326)
+# ------------------------------------------------------------------
+wkt <- st_as_text(st_as_sfc(st_bbox(shp_countries)))
+crs_m <- "+proj=laea +lat_0=2 +lon_0=20 +datum=WGS84 +units=m +no_defs"
+pts_m   <- st_transform(grid_sf_africa, crs_m)
+
+
+rivers <- st_read("data/HydroRIVERS_v10_af_shp/HydroRIVERS_v10_af.shp",
+                  wkt_filter = wkt)
+rivers <- rivers[rivers$ORD_STRA >= min_order, ] |> st_geometry()
+
+lakes <- st_read("data/HydroLAKES_polys_v10_shp/HydroLAKES_polys_v10.shp",
+                 wkt_filter = wkt)
+lakes_geom <- st_make_valid(st_geometry(lakes))
+shores <- st_boundary(lakes_geom)             # turns each polygon into its outline (a line)
+shores <- shores[!st_is_empty(shores)]
+shores <- st_cast(shores, "MULTILINESTRING")  # makes all the outlines one geometry type
+
+xyz_riv  <- densify_xyz(rivers, spacing_m)
+xyz_lake <- densify_xyz(shores, spacing_m)
+
+
+grid_sf_africa$dist_to_water <- zone_dist(st_centroid(pts_m),  crs_m)
+
+
+grid_year_1 <- grid_year |> 
+  left_join(grid_sf_africa |> select(cell, country, country_id, lon, lat, dist_to_water), by = "cell") |> st_as_sf()
+
+# filling missing values
+numeric_cols <- names(grid_year_1)[sapply(grid_year_1, is.numeric)]
+
+for (col in numeric_cols) {
+  grid_year_1 <- fill_by_nearest(grid_year_1, col)
+}
+
+st_write(grid_year_1, "data/Africa_spatiotemporal_data/grid_data_for_prediction_country_sf.gpkg", append = FALSE)
+

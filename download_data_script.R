@@ -867,6 +867,11 @@ mapview(temp_stars, col.regions = viridis::viridis(100), na.color = "white") +
 
 
 ################################################################################
-#   Geocodes
+#                      Population density
 ################################################################################
+
+library(wpgpDownloadR)
+
+files <- list.files("worldpop_africa", pattern="2015.*\\.tif$", full.names=TRUE)
+africa_pop <- do.call(mosaic, c(lapply(files, rast), fun="sum"))
 

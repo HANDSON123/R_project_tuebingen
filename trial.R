@@ -1746,3 +1746,145 @@ write.csv(
   "Outputs/africa_output/Spatial_CV_Predictions_within_country.csv",
   row.names = FALSE
 )
+
+################################################################################
+# Visualization of the raster
+
+ben_raster1 <- ggplot(shp_ben) +
+  geom_spatraster(data = ben_pr_pm,
+                  mapping = aes(fill = pred_mean))+
+  geom_sf(fill = NA)+
+  scale_fill_stepsn(
+    colours = rev(brewer.pal(5, "RdYlGn")),
+    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
+    na.value = "transparent",
+    name = "annual prevalence of P. f")+
+  theme_void()+
+  labs(title = "annual prevalence of P. f in Benin using COMAL data")
+
+
+ggsave("Outputs/ben_output/Pf_pr_estimated/2021_benin_pf.png",
+       plot = ben_raster1, width = 6, height = 4, dpi = 300)
+
+ben_pr_pm$CI_width <- ben_pr_pm$pred_q95 - ben_pr_pm$pred_q05
+
+ben_raster2 <- ggplot(shp_ben) +
+  geom_spatraster(data = ben_pr_pm,
+                  mapping = aes(fill = CI_width))+
+  geom_sf(fill = NA)+
+  scale_fill_stepsn(
+    colours = rev(brewer.pal(5, "RdYlGn")),
+    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
+    na.value = "transparent",
+    name = "Credible interval width")+
+  theme_void()+
+  labs(title = "Prevalence estimates uncertainty")
+
+
+ggsave("Outputs/ben_output/Pf_pr_estimated/2021_benin_pf_uncertainty.png",
+       plot = ben_raster2, width = 6, height = 4, dpi = 300)
+
+
+cmr_raster1 <- ggplot(shp_cmr) +
+  geom_spatraster(data = cmr_pr_pm,
+                  mapping = aes(fill = pred_mean))+
+  geom_sf(fill = NA)+
+  scale_fill_stepsn(
+    colours = rev(brewer.pal(5, "RdYlGn")),
+    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
+    na.value = "transparent",
+    name = "annual prevalence of P. f")+
+  theme_void()+
+  labs(title = "annual prevalence of P. f in Cameroon using COMAL data")
+
+
+ggsave("Outputs/cmr_output/Pf_pr_estimated/2021_cameroon_pf.png",
+       plot = cmr_raster1, width = 6, height = 4, dpi = 300)
+
+cmr_pr_pm$CI_width <- cmr_pr_pm$pred_q95 - cmr_pr_pm$pred_q05
+
+cmr_raster2 <- ggplot(shp_cmr) +
+  geom_spatraster(data = cmr_pr_pm,
+                  mapping = aes(fill = CI_width))+
+  geom_sf(fill = NA)+
+  scale_fill_stepsn(
+    colours = rev(brewer.pal(5, "RdYlGn")),
+    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
+    na.value = "transparent",
+    name = "Credible interval width")+
+  theme_void()+
+  labs(title = "Prevalence estimates uncertainty")
+
+
+ggsave("Outputs/cmr_output/Pf_pr_estimated/2021_cameroon_pf_uncertainty.png",
+       plot = cmr_raster2, width = 6, height = 4, dpi = 300)
+
+
+gab_raster1 <- ggplot(shp_gab) +
+  geom_spatraster(data = gab_pr_pm,
+                  mapping = aes(fill = pred_mean))+
+  geom_sf(fill = NA)+
+  scale_fill_stepsn(
+    colours = rev(brewer.pal(5, "RdYlGn")),
+    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
+    na.value = "transparent",
+    name = "annual prevalence of P. f")+
+  theme_void()+
+  labs(title = "annual prevalence of P. f in Gabon using COMAL data")
+
+
+ggsave("Outputs/gab_output/Pf_pr_estimated/2021_gabon_pf.png",
+       plot = gab_raster1, width = 6, height = 4, dpi = 300)
+
+gab_pr_pm$CI_width <- gab_pr_pm$pred_q95 - gab_pr_pm$pred_q05
+
+gab_raster2 <- ggplot(shp_gab) +
+  geom_spatraster(data = gab_pr_pm,
+                  mapping = aes(fill = CI_width))+
+  geom_sf(fill = NA)+
+  scale_fill_stepsn(
+    colours = rev(brewer.pal(5, "RdYlGn")),
+    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
+    na.value = "transparent",
+    name = "Credible interval width")+
+  theme_void()+
+  labs(title = "Prevalence estimates uncertainty")
+
+
+ggsave("Outputs/gab_output/Pf_pr_estimated/2021_gabon_pf_uncertainty.png",
+       plot = gab_raster2, width = 6, height = 4, dpi = 300)
+
+
+cong_raster1 <- ggplot(shp_con) +
+  geom_spatraster(data = cong_pr_pm,
+                  mapping = aes(fill = pred_mean))+
+  geom_sf(fill = NA)+
+  scale_fill_stepsn(
+    colours = rev(brewer.pal(5, "RdYlGn")),
+    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
+    na.value = "transparent",
+    name = "annual prevalence of P. f")+
+  theme_void()+
+  labs(title = "annual prevalence of P. f in Congo using COMAL data")
+
+
+ggsave("Outputs/cong_output/Pf_pr_estimated/2021_congo_pf.png",
+       plot = cong_raster1, width = 6, height = 4, dpi = 300)
+
+cong_pr_pm$CI_width <- cong_pr_pm$pred_q95 - cong_pr_pm$pred_q05
+
+con_raster2 <- ggplot(shp_con) +
+  geom_spatraster(data = cong_pr_pm,
+                  mapping = aes(fill = CI_width))+
+  geom_sf(fill = NA)+
+  scale_fill_stepsn(
+    colours = rev(brewer.pal(5, "RdYlGn")),
+    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
+    na.value = "transparent",
+    name = "Credible interval width")+
+  theme_void()+
+  labs(title = "Prevalence estimates uncertainty")
+
+
+ggsave("Outputs/cong_output/Pf_pr_estimated/2021_congo_pf_uncertainty.png",
+       plot = con_raster2, width = 6, height = 4, dpi = 300)

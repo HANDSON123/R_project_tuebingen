@@ -104,9 +104,10 @@ CMR_df$lon <- sapply(strsplit(CMR_df$gps, " "), function(x) convert_custom_dms(x
 
 
 CMR_df_1 <- CMR_df %>% 
-  dplyr::select(ID, lon, lat, gender, age, microscopy, pcr_pm, pcr_pf) %>% 
+  dplyr::select(ID, date, lon, lat, gender, age, microscopy, pcr_pm, pcr_pf) %>% 
   mutate(
-    lng = lon,
+    lng              = lon,
+    year             = as.integer(format(date, "%Y")),
     tot_participants = 1,
     tot_infected_pm  = if_else(pcr_pm == "pos", 1, 0),
     tot_infected_pf  = if_else(pcr_pf == "pos", 1, 0),
@@ -120,7 +121,7 @@ CMR_df_1 <- CMR_df %>%
     tot_infected_microscopy_pm = if_else(microscopy_pm == "pos", 1, 0),
     tot_infected_microscopy_pf = if_else(microscopy_pf == "pos", 1, 0)
   )%>% 
-  group_by(lng, lat) %>% 
+  group_by(lng, lat, year) %>% 
   summarise(age_lower                            = min(age),
             age_upper                            = max(age),
             Number_of_participant_tot            = sum(tot_participants, na.rm = TRUE),
@@ -167,27 +168,23 @@ households_grid <- st_join(
 cluster_data_cmr <-
   households_grid %>%
   st_drop_geometry() %>% 
-  group_by(grid_id) %>%
+  group_by(grid_id, year) %>%
   summarise(age_lower = min(age_lower),
             age_upper = max(age_upper),
             Number_of_participant_tot            = sum(Number_of_participant_tot, na.rm = TRUE),
             Number_of_infected_tot_pm            = sum(Number_of_infected_tot_pm, na.rm = TRUE),
-            Number_of_infected_microscopy_tot_pm = sum(Number_of_infected_microscopy_tot_pm,
-                                                       na.rm = TRUE),
+            Number_of_infected_microscopy_tot_pm = sum(Number_of_infected_microscopy_tot_pm, na.rm = TRUE),
             PR_Pm_tot                            = Number_of_infected_tot_pm  / Number_of_participant_tot ,
             PR_Pm_tot_microscopy                 = Number_of_infected_microscopy_tot_pm/Number_of_participant_tot ,
             Number_of_infected_tot_pf            = sum(Number_of_infected_tot_pf, na.rm = TRUE),
-            Number_of_infected_microscopy_tot_pf = sum(Number_of_infected_microscopy_tot_pf,
-                                                       na.rm = TRUE),
+            Number_of_infected_microscopy_tot_pf = sum(Number_of_infected_microscopy_tot_pf, na.rm = TRUE),
             PR_Pf_tot                            = Number_of_infected_tot_pf  / Number_of_participant_tot ,
             PR_Pf_tot_microscopy                 = Number_of_infected_microscopy_tot_pf/Number_of_participant_tot ,
             .groups = "drop") %>% 
   mutate(country = "Cameroon")
 
 
-cluster_data_cmr_sf <-
-  grid_cmr_cluster  %>% 
-  inner_join(cluster_data_cmr, by = "grid_id")
+cluster_data_cmr_sf <- grid_cmr_cluster  %>% inner_join(cluster_data_cmr, by = "grid_id")
 
 cluster_data_cmr_sf <- st_transform(cluster_data_cmr_sf, 4326)
 cluster_data_cmr_sf <- st_centroid(cluster_data_cmr_sf)
@@ -255,9 +252,10 @@ mapview(shp_cmr,
 ################################## Gabon #######################################
 
 GAB_df_1 <- GAB_df %>% 
-  dplyr::select(ID, long, lat, gender, age, pcr_pm, pcr_pf, microscopy) %>% 
+  dplyr::select(ID, date, long, lat, gender, age, pcr_pm, pcr_pf, microscopy) %>% 
   mutate(
-    lng = long,
+    lng              = long,
+    year             = as.integer(format(date, "%Y")),
     tot_participants = 1,
     tot_infected_pm  = if_else(pcr_pm == "pos", 1, 0),
     tot_infected_pf  = if_else(pcr_pf == "pos", 1, 0),
@@ -271,18 +269,16 @@ GAB_df_1 <- GAB_df %>%
     tot_infected_microscopy_pm = if_else(microscopy_pm == "pos", 1, 0),
     tot_infected_microscopy_pf = if_else(microscopy_pf == "pos", 1, 0)
   )%>% 
-  group_by(lng, lat) %>% 
+  group_by(lng, lat, year) %>% 
   summarise(age_lower                            = min(age),
             age_upper                            = max(age),
             Number_of_participant_tot            = sum(tot_participants, na.rm = TRUE),
             Number_of_infected_tot_pm            = sum(tot_infected_pm, na.rm = TRUE),
-            Number_of_infected_microscopy_tot_pm = sum(tot_infected_microscopy_pm,
-                                                       na.rm = TRUE),
+            Number_of_infected_microscopy_tot_pm = sum(tot_infected_microscopy_pm, na.rm = TRUE),
             PR_Pm_tot                            = Number_of_infected_tot_pm  / Number_of_participant_tot ,
             PR_Pm_tot_microscopy                 = Number_of_infected_microscopy_tot_pm/Number_of_participant_tot ,
             Number_of_infected_tot_pf            = sum(tot_infected_pf, na.rm = TRUE),
-            Number_of_infected_microscopy_tot_pf = sum(tot_infected_microscopy_pf,
-                                                       na.rm = TRUE),
+            Number_of_infected_microscopy_tot_pf = sum(tot_infected_microscopy_pf, na.rm = TRUE),
             PR_Pf_tot                            = Number_of_infected_tot_pf  / Number_of_participant_tot ,
             PR_Pf_tot_microscopy                 = Number_of_infected_microscopy_tot_pf/Number_of_participant_tot ,
             .groups = "drop") %>% 
@@ -362,10 +358,11 @@ village_coords_ben <- tribble(
 BEN_1 <- BEN_df %>% 
   mutate(Village = case_when(Village == "HESSA" ~ "Hessa",
                              TRUE ~ Village)) %>% 
-  dplyr::select(Village, Sex, `Age (year)`, `qRT-qPCR Pm positive`, `qRT-qPCR Pf positive`,
+  dplyr::select(Village, `Collection date`, Sex, `Age (year)`, `qRT-qPCR Pm positive`, `qRT-qPCR Pf positive`,
                 `Microscopic Malaria infection status (P.f, P.m, P.o)`) %>%
   rename(age        = `Age (year)`,
-         microscopy = `Microscopic Malaria infection status (P.f, P.m, P.o)`) %>% 
+         microscopy = `Microscopic Malaria infection status (P.f, P.m, P.o)`,
+         date       = `Collection date`) %>% 
   mutate(Pm_positive = case_when( `qRT-qPCR Pm positive`=="x"~"yes",
                                   TRUE~"no"),
          Pf_positive = case_when( `qRT-qPCR Pf positive`=="x"~"yes",
@@ -378,8 +375,9 @@ BEN_1 <- BEN_df %>%
          infected_microscopy_pm  = case_when(microscopy %in% c("Pf/Pm", "Pm") ~ 1,
                                              TRUE~0),
          infected_microscopy_pf  = case_when(microscopy %in% c("Pf", "Pf/Pm", "Pf/Po")~1,
-                                             TRUE~0)) %>% 
-  group_by(Village) %>% 
+                                             TRUE~0),
+         year                    = as.integer(format(date, "%Y"))) %>% 
+  group_by(Village, year) %>% 
   summarise(age_lower                         = min(age, na.rm = TRUE),
             age_upper                            = max(age, na.rm = TRUE),
             Number_of_participant_tot            = sum(participants, na.rm = TRUE),
@@ -458,10 +456,11 @@ village_coords_cong <- tribble(
 )
 
 CONG_1 <- CON_df %>% 
-  dplyr::select(District, Sex, `Age (year)`, `qRT-qPCR Pm positive`, `qRT-qPCR Pf positive`,
+  dplyr::select(District, `Collection date`, Sex, `Age (year)`, `qRT-qPCR Pm positive`, `qRT-qPCR Pf positive`,
                 `Microscopic Malaria infection status (P.f, P.m, P.o)`) %>% 
   rename(age        = `Age (year)`,
-         microscopy = `Microscopic Malaria infection status (P.f, P.m, P.o)`) %>% 
+         microscopy = `Microscopic Malaria infection status (P.f, P.m, P.o)`,
+         date       = `Collection date`) %>% 
   mutate(Pm_positive = case_when( `qRT-qPCR Pm positive`=="x"~"yes",
                                   TRUE~"no"),
          Pf_positive = case_when( `qRT-qPCR Pf positive`=="x"~"yes",
@@ -476,19 +475,18 @@ CONG_1 <- CON_df %>%
                                             TRUE ~ 0),
          infected_microscopy_pf = case_when(microscopy %in% c("Pf", "Pf+Pm",
                                                               "Pf +Pm", "PF", "pf") ~ 1,
-                                            TRUE ~ 0)) %>% 
-  group_by(District) %>% 
-  summarise(age_lower                         = min(age, na.rm = TRUE),
+                                            TRUE ~ 0),
+         year                   = as.integer(format(date, "%Y"))) %>% 
+  group_by(District, year) %>% 
+  summarise(age_lower                            = min(age, na.rm = TRUE),
             age_upper                            = max(age, na.rm = TRUE),
             Number_of_participant_tot            = sum(participants, na.rm = TRUE),
             Number_of_infected_tot_pm            = sum(infected_pm, na.rm = TRUE),
-            Number_of_infected_microscopy_tot_pm = sum(infected_microscopy_pm,
-                                                       na.rm = TRUE),
+            Number_of_infected_microscopy_tot_pm = sum(infected_microscopy_pm, na.rm = TRUE),
             PR_Pm_tot                            = Number_of_infected_tot_pm/Number_of_participant_tot,
             PR_Pm_tot_microscopy                 = Number_of_infected_microscopy_tot_pm/Number_of_participant_tot,
             Number_of_infected_tot_pf            = sum(infected_pf, na.rm = TRUE),
-            Number_of_infected_microscopy_tot_pf = sum(infected_microscopy_pf,
-                                                       na.rm = TRUE),
+            Number_of_infected_microscopy_tot_pf = sum(infected_microscopy_pf, na.rm = TRUE),
             PR_Pf_tot                            = Number_of_infected_tot_pf/Number_of_participant_tot,
             PR_Pf_tot_microscopy                 = Number_of_infected_microscopy_tot_pf/Number_of_participant_tot,
             .groups = "drop") %>% 
@@ -551,7 +549,7 @@ mapview(shp_con,
 #                 Simplification of the African map                            #
 ################################################################################
 
-```{r}
+
 shp_global <- read_sf("data/Africa_data/shape_files_1/geoBoundariesCGAZ_ADM2.shp")
 
 custom_match <- c(
@@ -619,4 +617,4 @@ st_write(
 ggplot()+
   geom_sf(data = shp_africa_simple, fill = "grey", color = "black")
 
-```
+

@@ -1,0 +1,2181 @@
+---
+title: "Visualisation_of_model_outputs"
+author: "Ndim Handson NSANI"
+date: "2026-11-13"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+#load necessary libraries
+library(sf)
+library(reshape2)
+library(ggcorrplot)
+library(leaflet)
+library(ggplot2)
+library(RColorBrewer)
+library(leafpop)
+library(readr)
+library(tidyverse)
+library(readxl)
+library(corrplot)
+library(MODISTools)
+library(terra)
+library(tidyterra)
+library(mapview)
+library(spData)
+library(gganimate)
+library(htmlwidgets)
+library(webshot)
+library(chirps)
+library(viridis)
+library(patchwork)
+library(GGally)
+library(spdep)
+library(INLA)
+library(leafsync)
+library(SpatialEpi)
+library(geodata)
+library(car)
+library(gstat)
+library(nngeo)
+library(tidygeocoder)
+library(malariaAtlas)
+library(rmapshaper)
+library(tidytext)
+library(AER) #over dispersion package
+library(fmesher)
+library(Hmisc)
+```
+
+```{r}
+#load dataset
+
+#loading the shape files
+shp_ben <- read_sf("data/ben_data/BEN_shape_file/gadm41_BEN_3.shp")
+shp_con <- read_sf("data/cong_data/CON_shape_file/cog_admin2.shp")
+shp_cmr <- read_sf("data/cmr_data/CMR_shape_file/cameroun_districts_2024.shp")
+shp_gab <- read_sf("data/gab_data/gab_shape/gadm41_GAB_2.shp")
+
+vect_cmr <- vect(shp_cmr %>% st_transform(3857))
+vect_gab <- vect(shp_gab %>% st_transform(3857))
+vect_ben <- vect(shp_ben %>% st_transform(3857))
+vect_con <- vect(shp_con %>% st_transform(3857))
+
+PCR_raw_raster_pm <- rast("Outputs/africa_output/Country_level/Pm_pr_estimated/grid_sf_africa_raster_without_range_pcr.tif")
+PCR_raster_pm <- rast("Outputs/africa_output/Country_level/Pm_pr_estimated/grid_sf_africa_raster_range_pcr.tif")
+
+PCR_raw_raster_pm$pred_mean_sample <- PCR_raster_pm$pred_mean
+PCR_raw_raster_pm$pred_q025_range  <- PCR_raster_pm$pred_q025
+PCR_raw_raster_pm$pred_q975_range  <- PCR_raster_pm$pred_q975
+
+
+microscopy_raw_pm <- rast("Outputs/africa_output/Country_level/Pm_pr_estimated/grid_sf_africa_raster_without_range_microscopy.tif")
+microscopy_pm <- rast("Outputs/africa_output/Country_level/Pm_pr_estimated/grid_sf_africa_raster_range_microscopy.tif")
+
+microscopy_raw_pm$pred_mean_sample <- microscopy_pm$pred_mean
+microscopy_raw_pm$pred_q025_range  <- microscopy_pm$pred_q025
+microscopy_raw_pm$pred_q975_range  <- microscopy_pm$pred_q975
+
+
+PCR_raw_raster_pf <- rast("Outputs/africa_output/Country_level/Pf_pr_estimated/grid_sf_africa_raster_without_range_pcr.tif")
+PCR_raster_pf <- rast("Outputs/africa_output/Country_level/Pf_pr_estimated/grid_sf_africa_raster_range_pcr.tif")
+
+PCR_raw_raster_pf$pred_mean_sample <- PCR_raster_pf$pred_mean
+PCR_raw_raster_pf$pred_q025_range  <- PCR_raster_pf$pred_q025
+PCR_raw_raster_pf$pred_q975_range  <- PCR_raster_pf$pred_q975
+
+
+microscopy_raw_pf <- rast("Outputs/africa_output/Country_level/Pf_pr_estimated/grid_sf_africa_raster_without_range_microscopy.tif")
+microscopy_pf <- rast("Outputs/africa_output/Country_level/Pf_pr_estimated/grid_sf_africa_raster_range_microscopy.tif")
+
+microscopy_raw_pf$pred_mean_sample <- microscopy_pf$pred_mean
+microscopy_raw_pf$pred_q025_range  <- microscopy_pf$pred_q025
+microscopy_raw_pf$pred_q975_range  <- microscopy_pf$pred_q975
+
+```
+
+
+```{r}
+#| label: Benin case
+
+######################## P. malariae ###########################################
+
+ben_pr_pm_pcr <- terra::mask(PCR_raw_raster_pm, vect_ben)
+ben_pr_pm_pcr <- terra::crop(ben_pr_pm_pcr, vect_ben)
+ben_pr_pm_pcr_df <- terra::extract(ben_pr_pm_pcr, vect_ben)
+ben_pr_pm_pcr_df <- ben_pr_pm_pcr_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+ben_pr_pm_shp_pcr <- shp_ben %>% 
+  mutate(PmPR_raw        = ben_pr_pm_pcr_df$pred_mean,
+         PmPR_in         = ben_pr_pm_pcr_df$pred_mean_in,
+         PmPR_out        = ben_pr_pm_pcr_df$pred_mean_out,
+         PmPR_range      = ben_pr_pm_pcr_df$pred_mean_sample,
+         PmPR_L_in       = ben_pr_pm_pcr_df$pred_q025_in,
+         PmPR_U_in       = ben_pr_pm_pcr_df$pred_q975_in,
+         PmPR_L_out      = ben_pr_pm_pcr_df$pred_q025_out,
+         PmPR_U_out      = ben_pr_pm_pcr_df$pred_q975_out,
+         PmPR_L_range    = ben_pr_pm_pcr_df$pred_q025_range,
+         PmPR_U_range    = ben_pr_pm_pcr_df$pred_q975_range,
+         PmPR_L          = ben_pr_pm_pcr_df$pred_q025,
+         PmPR_U          = ben_pr_pm_pcr_df$pred_q975,
+         CI_width        = ben_pr_pm_pcr_df$CI_width,
+         CI_width_in     = ben_pr_pm_pcr_df$CI_width_in,
+         CI_width_out    = ben_pr_pm_pcr_df$CI_width_out)
+
+
+ben_pr_pm_microscopy <- terra::mask(microscopy_raw_pm, vect_ben)
+ben_pr_pm_microscopy <- terra::crop(ben_pr_pm_microscopy, vect_ben)
+ben_pr_pm_microscopy_df <- terra::extract(ben_pr_pm_microscopy, vect_ben)
+ben_pr_pm_microscopy_df <- ben_pr_pm_microscopy_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+ben_pr_pm_shp_microscopy <- shp_ben %>% 
+  mutate(PmPR_raw        = ben_pr_pm_microscopy_df$pred_mean,
+         PmPR_in         = ben_pr_pm_microscopy_df$pred_mean_in,
+         PmPR_out        = ben_pr_pm_microscopy_df$pred_mean_out,
+         PmPR_range      = ben_pr_pm_microscopy_df$pred_mean_sample,
+         PmPR_L_in       = ben_pr_pm_microscopy_df$pred_q025_in,
+         PmPR_U_in       = ben_pr_pm_microscopy_df$pred_q975_in,
+         PmPR_L_out      = ben_pr_pm_microscopy_df$pred_q025_out,
+         PmPR_U_out      = ben_pr_pm_microscopy_df$pred_q975_out,
+         PmPR_L_range    = ben_pr_pm_microscopy_df$pred_q025_range,
+         PmPR_U_range    = ben_pr_pm_microscopy_df$pred_q975_range,
+         PmPR_L          = ben_pr_pm_microscopy_df$pred_q025,
+         PmPR_U          = ben_pr_pm_microscopy_df$pred_q975,
+         CI_width        = ben_pr_pm_microscopy_df$CI_width,
+         CI_width_in     = ben_pr_pm_microscopy_df$CI_width_in,
+         CI_width_out    = ben_pr_pm_microscopy_df$CI_width_out)
+
+######################## P. falciparum #########################################
+
+ben_pr_pf_pcr <- terra::mask(PCR_raw_raster_pf, vect_ben)
+ben_pr_pf_pcr <- terra::crop(ben_pr_pf_pcr, vect_ben)
+ben_pr_pf_pcr_df <- terra::extract(ben_pr_pf_pcr, vect_ben)
+ben_pr_pf_pcr_df <- ben_pr_pf_pcr_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+ben_pr_pf_shp_pcr <- shp_ben %>% 
+  mutate(pfPR_raw        = ben_pr_pf_pcr_df$pred_mean,
+         pfPR_in         = ben_pr_pf_pcr_df$pred_mean_in,
+         pfPR_out        = ben_pr_pf_pcr_df$pred_mean_out,
+         pfPR_range      = ben_pr_pf_pcr_df$pred_mean_sample,
+         pfPR_L_in       = ben_pr_pf_pcr_df$pred_q025_in,
+         pfPR_U_in       = ben_pr_pf_pcr_df$pred_q975_in,
+         pfPR_L_out      = ben_pr_pf_pcr_df$pred_q025_out,
+         pfPR_U_out      = ben_pr_pf_pcr_df$pred_q975_out,
+         pfPR_L_range    = ben_pr_pf_pcr_df$pred_q025_range,
+         pfPR_U_range    = ben_pr_pf_pcr_df$pred_q975_range,
+         pfPR_L          = ben_pr_pf_pcr_df$pred_q025,
+         pfPR_U          = ben_pr_pf_pcr_df$pred_q975,
+         CI_width        = ben_pr_pf_pcr_df$CI_width,
+         CI_width_in     = ben_pr_pf_pcr_df$CI_width_in,
+         CI_width_out    = ben_pr_pf_pcr_df$CI_width_out)
+
+
+ben_pr_pf_microscopy <- terra::mask(microscopy_raw_pf, vect_ben)
+ben_pr_pf_microscopy <- terra::crop(ben_pr_pf_microscopy, vect_ben)
+ben_pr_pf_microscopy_df <- terra::extract(ben_pr_pf_microscopy, vect_ben)
+ben_pr_pf_microscopy_df <- ben_pr_pf_microscopy_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+ben_pr_pf_shp_microscopy <- shp_ben %>% 
+  mutate(pfPR_raw        = ben_pr_pf_microscopy_df$pred_mean,
+         pfPR_in         = ben_pr_pf_microscopy_df$pred_mean_in,
+         pfPR_out        = ben_pr_pf_microscopy_df$pred_mean_out,
+         pfPR_range      = ben_pr_pf_microscopy_df$pred_mean_sample,
+         pfPR_L_in       = ben_pr_pf_microscopy_df$pred_q025_in,
+         pfPR_U_in       = ben_pr_pf_microscopy_df$pred_q975_in,
+         pfPR_L_out      = ben_pr_pf_microscopy_df$pred_q025_out,
+         pfPR_U_out      = ben_pr_pf_microscopy_df$pred_q975_out,
+         pfPR_L_range    = ben_pr_pf_microscopy_df$pred_q025_range,
+         pfPR_U_range    = ben_pr_pf_microscopy_df$pred_q975_range,
+         pfPR_L          = ben_pr_pf_microscopy_df$pred_q025,
+         pfPR_U          = ben_pr_pf_microscopy_df$pred_q975,
+         CI_width        = ben_pr_pf_microscopy_df$CI_width,
+         CI_width_in     = ben_pr_pf_microscopy_df$CI_width_in,
+         CI_width_out    = ben_pr_pf_microscopy_df$CI_width_out)
+
+```
+
+```{r}
+#| label: Cameroon case
+
+######################## P. malariae ###########################################
+
+cmr_pr_pm_pcr <- terra::mask(PCR_raw_raster_pm, vect_cmr)
+cmr_pr_pm_pcr <- terra::crop(cmr_pr_pm_pcr, vect_cmr)
+cmr_pr_pm_pcr_df <- terra::extract(cmr_pr_pm_pcr, vect_cmr)
+cmr_pr_pm_pcr_df <- cmr_pr_pm_pcr_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+cmr_pr_pm_shp_pcr <- shp_cmr %>% 
+  mutate(PmPR_raw        = cmr_pr_pm_pcr_df$pred_mean,
+         PmPR_in         = cmr_pr_pm_pcr_df$pred_mean_in,
+         PmPR_out        = cmr_pr_pm_pcr_df$pred_mean_out,
+         PmPR_range      = cmr_pr_pm_pcr_df$pred_mean_sample,
+         PmPR_L_in       = cmr_pr_pm_pcr_df$pred_q025_in,
+         PmPR_U_in       = cmr_pr_pm_pcr_df$pred_q975_in,
+         PmPR_L_out      = cmr_pr_pm_pcr_df$pred_q025_out,
+         PmPR_U_out      = cmr_pr_pm_pcr_df$pred_q975_out,
+         PmPR_L_range    = cmr_pr_pm_pcr_df$pred_q025_range,
+         PmPR_U_range    = cmr_pr_pm_pcr_df$pred_q975_range,
+         PmPR_L          = cmr_pr_pm_pcr_df$pred_q025,
+         PmPR_U          = cmr_pr_pm_pcr_df$pred_q975,
+         CI_width        = cmr_pr_pm_pcr_df$CI_width,
+         CI_width_in     = cmr_pr_pm_pcr_df$CI_width_in,
+         CI_width_out    = cmr_pr_pm_pcr_df$CI_width_out)
+
+
+cmr_pr_pm_microscopy <- terra::mask(microscopy_raw_pm, vect_cmr)
+cmr_pr_pm_microscopy <- terra::crop(cmr_pr_pm_microscopy, vect_cmr)
+cmr_pr_pm_microscopy_df <- terra::extract(cmr_pr_pm_microscopy, vect_cmr)
+cmr_pr_pm_microscopy_df <- cmr_pr_pm_microscopy_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+cmr_pr_pm_shp_microscopy <- shp_cmr %>% 
+  mutate(PmPR_raw        = cmr_pr_pm_microscopy_df$pred_mean,
+         PmPR_in         = cmr_pr_pm_microscopy_df$pred_mean_in,
+         PmPR_out        = cmr_pr_pm_microscopy_df$pred_mean_out,
+         PmPR_range      = cmr_pr_pm_microscopy_df$pred_mean_sample,
+         PmPR_L_in       = cmr_pr_pm_microscopy_df$pred_q025_in,
+         PmPR_U_in       = cmr_pr_pm_microscopy_df$pred_q975_in,
+         PmPR_L_out      = cmr_pr_pm_microscopy_df$pred_q025_out,
+         PmPR_U_out      = cmr_pr_pm_microscopy_df$pred_q975_out,
+         PmPR_L_range    = cmr_pr_pm_microscopy_df$pred_q025_range,
+         PmPR_U_range    = cmr_pr_pm_microscopy_df$pred_q975_range,
+         PmPR_L          = cmr_pr_pm_microscopy_df$pred_q025,
+         PmPR_U          = cmr_pr_pm_microscopy_df$pred_q975,
+         CI_width        = cmr_pr_pm_microscopy_df$CI_width,
+         CI_width_in     = cmr_pr_pm_microscopy_df$CI_width_in,
+         CI_width_out    = cmr_pr_pm_microscopy_df$CI_width_out)
+
+######################## P. falciparum #########################################
+
+cmr_pr_pf_pcr <- terra::mask(PCR_raw_raster_pf, vect_cmr)
+cmr_pr_pf_pcr <- terra::crop(cmr_pr_pf_pcr, vect_cmr)
+cmr_pr_pf_pcr_df <- terra::extract(cmr_pr_pf_pcr, vect_cmr)
+cmr_pr_pf_pcr_df <- cmr_pr_pf_pcr_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+cmr_pr_pf_shp_pcr <- shp_cmr %>% 
+  mutate(pfPR_raw        = cmr_pr_pf_pcr_df$pred_mean,
+         pfPR_in         = cmr_pr_pf_pcr_df$pred_mean_in,
+         pfPR_out        = cmr_pr_pf_pcr_df$pred_mean_out,
+         pfPR_range      = cmr_pr_pf_pcr_df$pred_mean_sample,
+         pfPR_L_in       = cmr_pr_pf_pcr_df$pred_q025_in,
+         pfPR_U_in       = cmr_pr_pf_pcr_df$pred_q975_in,
+         pfPR_L_out      = cmr_pr_pf_pcr_df$pred_q025_out,
+         pfPR_U_out      = cmr_pr_pf_pcr_df$pred_q975_out,
+         pfPR_L_range    = cmr_pr_pf_pcr_df$pred_q025_range,
+         pfPR_U_range    = cmr_pr_pf_pcr_df$pred_q975_range,
+         pfPR_L          = cmr_pr_pf_pcr_df$pred_q025,
+         pfPR_U          = cmr_pr_pf_pcr_df$pred_q975,
+         CI_width        = cmr_pr_pf_pcr_df$CI_width,
+         CI_width_in     = cmr_pr_pf_pcr_df$CI_width_in,
+         CI_width_out    = cmr_pr_pf_pcr_df$CI_width_out)
+
+
+cmr_pr_pf_microscopy <- terra::mask(microscopy_raw_pf, vect_cmr)
+cmr_pr_pf_microscopy <- terra::crop(cmr_pr_pf_microscopy, vect_cmr)
+cmr_pr_pf_microscopy_df <- terra::extract(cmr_pr_pf_microscopy, vect_cmr)
+cmr_pr_pf_microscopy_df <- cmr_pr_pf_microscopy_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+cmr_pr_pf_shp_microscopy <- shp_cmr %>% 
+  mutate(pfPR_raw        = cmr_pr_pf_microscopy_df$pred_mean,
+         pfPR_in         = cmr_pr_pf_microscopy_df$pred_mean_in,
+         pfPR_out        = cmr_pr_pf_microscopy_df$pred_mean_out,
+         pfPR_range      = cmr_pr_pf_microscopy_df$pred_mean_sample,
+         pfPR_L_in       = cmr_pr_pf_microscopy_df$pred_q025_in,
+         pfPR_U_in       = cmr_pr_pf_microscopy_df$pred_q975_in,
+         pfPR_L_out      = cmr_pr_pf_microscopy_df$pred_q025_out,
+         pfPR_U_out      = cmr_pr_pf_microscopy_df$pred_q975_out,
+         pfPR_L_range    = cmr_pr_pf_microscopy_df$pred_q025_range,
+         pfPR_U_range    = cmr_pr_pf_microscopy_df$pred_q975_range,
+         pfPR_L          = cmr_pr_pf_microscopy_df$pred_q025,
+         pfPR_U          = cmr_pr_pf_microscopy_df$pred_q975,
+         CI_width        = cmr_pr_pf_microscopy_df$CI_width,
+         CI_width_in     = cmr_pr_pf_microscopy_df$CI_width_in,
+         CI_width_out    = cmr_pr_pf_microscopy_df$CI_width_out)
+```
+
+```{r}
+#| label: Congo case
+
+######################## P. malariae ###########################################
+
+con_pr_pm_pcr <- terra::mask(PCR_raw_raster_pm, vect_con)
+con_pr_pm_pcr <- terra::crop(con_pr_pm_pcr, vect_con)
+con_pr_pm_pcr_df <- terra::extract(con_pr_pm_pcr, vect_con)
+con_pr_pm_pcr_df <- con_pr_pm_pcr_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+con_pr_pm_shp_pcr <- shp_con %>% 
+  mutate(PmPR_raw        = con_pr_pm_pcr_df$pred_mean,
+         PmPR_in         = con_pr_pm_pcr_df$pred_mean_in,
+         PmPR_out        = con_pr_pm_pcr_df$pred_mean_out,
+         PmPR_range      = con_pr_pm_pcr_df$pred_mean_sample,
+         PmPR_L_in       = con_pr_pm_pcr_df$pred_q025_in,
+         PmPR_U_in       = con_pr_pm_pcr_df$pred_q975_in,
+         PmPR_L_out      = con_pr_pm_pcr_df$pred_q025_out,
+         PmPR_U_out      = con_pr_pm_pcr_df$pred_q975_out,
+         PmPR_L_range    = con_pr_pm_pcr_df$pred_q025_range,
+         PmPR_U_range    = con_pr_pm_pcr_df$pred_q975_range,
+         PmPR_L          = con_pr_pm_pcr_df$pred_q025,
+         PmPR_U          = con_pr_pm_pcr_df$pred_q975,
+         CI_width        = con_pr_pm_pcr_df$CI_width,
+         CI_width_in     = con_pr_pm_pcr_df$CI_width_in,
+         CI_width_out    = con_pr_pm_pcr_df$CI_width_out)
+
+
+con_pr_pm_microscopy <- terra::mask(microscopy_raw_pm, vect_con)
+con_pr_pm_microscopy <- terra::crop(con_pr_pm_microscopy, vect_con)
+con_pr_pm_microscopy_df <- terra::extract(con_pr_pm_microscopy, vect_con)
+con_pr_pm_microscopy_df <- con_pr_pm_microscopy_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+con_pr_pm_shp_microscopy <- shp_con %>% 
+  mutate(PmPR_raw        = con_pr_pm_microscopy_df$pred_mean,
+         PmPR_in         = con_pr_pm_microscopy_df$pred_mean_in,
+         PmPR_out        = con_pr_pm_microscopy_df$pred_mean_out,
+         PmPR_range      = con_pr_pm_microscopy_df$pred_mean_sample,
+         PmPR_L_in       = con_pr_pm_microscopy_df$pred_q025_in,
+         PmPR_U_in       = con_pr_pm_microscopy_df$pred_q975_in,
+         PmPR_L_out      = con_pr_pm_microscopy_df$pred_q025_out,
+         PmPR_U_out      = con_pr_pm_microscopy_df$pred_q975_out,
+         PmPR_L_range    = con_pr_pm_microscopy_df$pred_q025_range,
+         PmPR_U_range    = con_pr_pm_microscopy_df$pred_q975_range,
+         PmPR_L          = con_pr_pm_microscopy_df$pred_q025,
+         PmPR_U          = con_pr_pm_microscopy_df$pred_q975,
+         CI_width        = con_pr_pm_microscopy_df$CI_width,
+         CI_width_in     = con_pr_pm_microscopy_df$CI_width_in,
+         CI_width_out    = con_pr_pm_microscopy_df$CI_width_out)
+
+######################## P. falciparum #########################################
+
+con_pr_pf_pcr <- terra::mask(PCR_raw_raster_pf, vect_con)
+con_pr_pf_pcr <- terra::crop(con_pr_pf_pcr, vect_con)
+con_pr_pf_pcr_df <- terra::extract(con_pr_pf_pcr, vect_con)
+con_pr_pf_pcr_df <- con_pr_pf_pcr_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+con_pr_pf_shp_pcr <- shp_con %>% 
+  mutate(pfPR_raw        = con_pr_pf_pcr_df$pred_mean,
+         pfPR_in         = con_pr_pf_pcr_df$pred_mean_in,
+         pfPR_out        = con_pr_pf_pcr_df$pred_mean_out,
+         pfPR_range      = con_pr_pf_pcr_df$pred_mean_sample,
+         pfPR_L_in       = con_pr_pf_pcr_df$pred_q025_in,
+         pfPR_U_in       = con_pr_pf_pcr_df$pred_q975_in,
+         pfPR_L_out      = con_pr_pf_pcr_df$pred_q025_out,
+         pfPR_U_out      = con_pr_pf_pcr_df$pred_q975_out,
+         pfPR_L_range    = con_pr_pf_pcr_df$pred_q025_range,
+         pfPR_U_range    = con_pr_pf_pcr_df$pred_q975_range,
+         pfPR_L          = con_pr_pf_pcr_df$pred_q025,
+         pfPR_U          = con_pr_pf_pcr_df$pred_q975,
+         CI_width        = con_pr_pf_pcr_df$CI_width,
+         CI_width_in     = con_pr_pf_pcr_df$CI_width_in,
+         CI_width_out    = con_pr_pf_pcr_df$CI_width_out)
+
+
+con_pr_pf_microscopy <- terra::mask(microscopy_raw_pf, vect_con)
+con_pr_pf_microscopy <- terra::crop(con_pr_pf_microscopy, vect_con)
+con_pr_pf_microscopy_df <- terra::extract(con_pr_pf_microscopy, vect_con)
+con_pr_pf_microscopy_df <- con_pr_pf_microscopy_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+con_pr_pf_shp_microscopy <- shp_con %>% 
+  mutate(pfPR_raw        = con_pr_pf_microscopy_df$pred_mean,
+         pfPR_in         = con_pr_pf_microscopy_df$pred_mean_in,
+         pfPR_out        = con_pr_pf_microscopy_df$pred_mean_out,
+         pfPR_range      = con_pr_pf_microscopy_df$pred_mean_sample,
+         pfPR_L_in       = con_pr_pf_microscopy_df$pred_q025_in,
+         pfPR_U_in       = con_pr_pf_microscopy_df$pred_q975_in,
+         pfPR_L_out      = con_pr_pf_microscopy_df$pred_q025_out,
+         pfPR_U_out      = con_pr_pf_microscopy_df$pred_q975_out,
+         pfPR_L_range    = con_pr_pf_microscopy_df$pred_q025_range,
+         pfPR_U_range    = con_pr_pf_microscopy_df$pred_q975_range,
+         pfPR_L          = con_pr_pf_microscopy_df$pred_q025,
+         pfPR_U          = con_pr_pf_microscopy_df$pred_q975,
+         CI_width        = con_pr_pf_microscopy_df$CI_width,
+         CI_width_in     = con_pr_pf_microscopy_df$CI_width_in,
+         CI_width_out    = con_pr_pf_microscopy_df$CI_width_out)
+```
+
+```{r}
+#| label: Gabon case
+
+######################## P. malariae ###########################################
+
+gab_pr_pm_pcr <- terra::mask(PCR_raw_raster_pm, vect_gab)
+gab_pr_pm_pcr <- terra::crop(gab_pr_pm_pcr, vect_gab)
+gab_pr_pm_pcr_df <- terra::extract(gab_pr_pm_pcr, vect_gab)
+gab_pr_pm_pcr_df <- gab_pr_pm_pcr_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+gab_pr_pm_shp_pcr <- shp_gab %>% 
+  mutate(PmPR_raw        = gab_pr_pm_pcr_df$pred_mean,
+         PmPR_in         = gab_pr_pm_pcr_df$pred_mean_in,
+         PmPR_out        = gab_pr_pm_pcr_df$pred_mean_out,
+         PmPR_range      = gab_pr_pm_pcr_df$pred_mean_sample,
+         PmPR_L_in       = gab_pr_pm_pcr_df$pred_q025_in,
+         PmPR_U_in       = gab_pr_pm_pcr_df$pred_q975_in,
+         PmPR_L_out      = gab_pr_pm_pcr_df$pred_q025_out,
+         PmPR_U_out      = gab_pr_pm_pcr_df$pred_q975_out,
+         PmPR_L_range    = gab_pr_pm_pcr_df$pred_q025_range,
+         PmPR_U_range    = gab_pr_pm_pcr_df$pred_q975_range,
+         PmPR_L          = gab_pr_pm_pcr_df$pred_q025,
+         PmPR_U          = gab_pr_pm_pcr_df$pred_q975,
+         CI_width        = gab_pr_pm_pcr_df$CI_width,
+         CI_width_in     = gab_pr_pm_pcr_df$CI_width_in,
+         CI_width_out    = gab_pr_pm_pcr_df$CI_width_out)
+
+
+gab_pr_pm_microscopy <- terra::mask(microscopy_raw_pm, vect_gab)
+gab_pr_pm_microscopy <- terra::crop(gab_pr_pm_microscopy, vect_gab)
+gab_pr_pm_microscopy_df <- terra::extract(gab_pr_pm_microscopy, vect_gab)
+gab_pr_pm_microscopy_df <- gab_pr_pm_microscopy_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+gab_pr_pm_shp_microscopy <- shp_gab %>% 
+  mutate(PmPR_raw        = gab_pr_pm_microscopy_df$pred_mean,
+         PmPR_in         = gab_pr_pm_microscopy_df$pred_mean_in,
+         PmPR_out        = gab_pr_pm_microscopy_df$pred_mean_out,
+         PmPR_range      = gab_pr_pm_microscopy_df$pred_mean_sample,
+         PmPR_L_in       = gab_pr_pm_microscopy_df$pred_q025_in,
+         PmPR_U_in       = gab_pr_pm_microscopy_df$pred_q975_in,
+         PmPR_L_out      = gab_pr_pm_microscopy_df$pred_q025_out,
+         PmPR_U_out      = gab_pr_pm_microscopy_df$pred_q975_out,
+         PmPR_L_range    = gab_pr_pm_microscopy_df$pred_q025_range,
+         PmPR_U_range    = gab_pr_pm_microscopy_df$pred_q975_range,
+         PmPR_L          = gab_pr_pm_microscopy_df$pred_q025,
+         PmPR_U          = gab_pr_pm_microscopy_df$pred_q975,
+         CI_width        = gab_pr_pm_microscopy_df$CI_width,
+         CI_width_in     = gab_pr_pm_microscopy_df$CI_width_in,
+         CI_width_out    = gab_pr_pm_microscopy_df$CI_width_out)
+
+######################## P. falciparum #########################################
+
+gab_pr_pf_pcr <- terra::mask(PCR_raw_raster_pf, vect_gab)
+gab_pr_pf_pcr <- terra::crop(gab_pr_pf_pcr, vect_gab)
+gab_pr_pf_pcr_df <- terra::extract(gab_pr_pf_pcr, vect_gab)
+gab_pr_pf_pcr_df <- gab_pr_pf_pcr_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+gab_pr_pf_shp_pcr <- shp_gab %>% 
+  mutate(pfPR_raw        = gab_pr_pf_pcr_df$pred_mean,
+         pfPR_in         = gab_pr_pf_pcr_df$pred_mean_in,
+         pfPR_out        = gab_pr_pf_pcr_df$pred_mean_out,
+         pfPR_range      = gab_pr_pf_pcr_df$pred_mean_sample,
+         pfPR_L_in       = gab_pr_pf_pcr_df$pred_q025_in,
+         pfPR_U_in       = gab_pr_pf_pcr_df$pred_q975_in,
+         pfPR_L_out      = gab_pr_pf_pcr_df$pred_q025_out,
+         pfPR_U_out      = gab_pr_pf_pcr_df$pred_q975_out,
+         pfPR_L_range    = gab_pr_pf_pcr_df$pred_q025_range,
+         pfPR_U_range    = gab_pr_pf_pcr_df$pred_q975_range,
+         pfPR_L          = gab_pr_pf_pcr_df$pred_q025,
+         pfPR_U          = gab_pr_pf_pcr_df$pred_q975,
+         CI_width        = gab_pr_pf_pcr_df$CI_width,
+         CI_width_in     = gab_pr_pf_pcr_df$CI_width_in,
+         CI_width_out    = gab_pr_pf_pcr_df$CI_width_out)
+
+
+gab_pr_pf_microscopy <- terra::mask(microscopy_raw_pf, vect_gab)
+gab_pr_pf_microscopy <- terra::crop(gab_pr_pf_microscopy, vect_gab)
+gab_pr_pf_microscopy_df <- terra::extract(gab_pr_pf_microscopy, vect_gab)
+gab_pr_pf_microscopy_df <- gab_pr_pf_microscopy_df %>% 
+  group_by(ID) %>% 
+  mutate(pred_mean         = mean(pred_mean, na.rm = TRUE),
+         pred_mean_in      = mean(pred_mean_in, na.rm = TRUE),
+         pred_mean_out     = mean(pred_mean_out, na.rm = TRUE),
+         pred_mean_sample  = mean(pred_mean_sample, na.rm = TRUE),
+         pred_q025         = mean(pred_q025, na.rm = TRUE),
+         pred_q975         = mean(pred_q975, na.rm = TRUE),
+         pred_q025_range   = mean(pred_q025_range, na.rm = TRUE),
+         pred_q975_range   = mean(pred_q975_range, na.rm = TRUE),
+         pred_q025_in      = mean(pred_q025_in, na.rm = TRUE),
+         pred_q975_in      = mean(pred_q975_in, na.rm = TRUE),
+         pred_q025_out     = mean(pred_q025_out, na.rm = TRUE),
+         pred_q975_out     = mean(pred_q975_out, na.rm = TRUE),
+         CI_width          = pred_q975 - pred_q025,
+         CI_width_in       = pred_q975_in - pred_q025_in,
+         CI_width_out      = pred_q975_out - pred_q025_out) %>% 
+  ungroup() %>% 
+  distinct()
+
+gab_pr_pf_shp_microscopy <- shp_gab %>% 
+  mutate(pfPR_raw        = gab_pr_pf_microscopy_df$pred_mean,
+         pfPR_in         = gab_pr_pf_microscopy_df$pred_mean_in,
+         pfPR_out        = gab_pr_pf_microscopy_df$pred_mean_out,
+         pfPR_range      = gab_pr_pf_microscopy_df$pred_mean_sample,
+         pfPR_L_in       = gab_pr_pf_microscopy_df$pred_q025_in,
+         pfPR_U_in       = gab_pr_pf_microscopy_df$pred_q975_in,
+         pfPR_L_out      = gab_pr_pf_microscopy_df$pred_q025_out,
+         pfPR_U_out      = gab_pr_pf_microscopy_df$pred_q975_out,
+         pfPR_L_range    = gab_pr_pf_microscopy_df$pred_q025_range,
+         pfPR_U_range    = gab_pr_pf_microscopy_df$pred_q975_range,
+         pfPR_L          = gab_pr_pf_microscopy_df$pred_q025,
+         pfPR_U          = gab_pr_pf_microscopy_df$pred_q975,
+         CI_width        = gab_pr_pf_microscopy_df$CI_width,
+         CI_width_in     = gab_pr_pf_microscopy_df$CI_width_in,
+         CI_width_out    = gab_pr_pf_microscopy_df$CI_width_out)
+```
+
+```{r}
+pfpr_2021_africa <- rast("data/prevalence_2000/2025_GBD2024_Global_PfPR_2021.tif") 
+
+names(pfpr_2021_africa) <- c("Prev_mean", " ", "lci", "uci")
+
+################################################################################
+#                                 Benin case                                   #
+################################################################################
+
+ben_vect <- vect(shp_ben |> st_transform(4326))
+
+pfpr_2021_ben <- crop(pfpr_2021_africa, ben_vect)
+pfpr_2021_ben <- terra::mask(pfpr_2021_ben, ben_vect)
+
+
+prev_dat_ben_2021 <- terra::extract(pfpr_2021_ben, ben_vect)
+
+prev_summary <- prev_dat_ben_2021 %>%
+  group_by(ID) %>%
+  summarise(
+    PfPR_2_10   = mean(Prev_mean, na.rm = TRUE),
+    PfPR_2_10_l = mean(lci, na.rm = TRUE),
+    PfPR_2_10_u = mean(uci, na.rm = TRUE)
+  )
+
+
+prev_dat_ben_2021_sf <- shp_ben %>% 
+  mutate(PfPR_2_10   =  prev_summary$PfPR_2_10,
+         PfPR_2_10_l = prev_summary$PfPR_2_10_l,
+         PfPR_2_10_u = prev_summary$PfPR_2_10_u)
+
+
+# benversion of the prevalence to all age group
+
+n <- nrow(prev_dat_ben_2021_sf)
+
+prev_dat_ben_2021_sf$PR_all_age <- mapply(
+  convertPrevalence,
+  prev         = prev_dat_ben_2021_sf$PfPR_2_10,
+  age_min_in   = rep(2, n),
+  age_max_in   = rep(10, n),
+  age_min_out  = rep(0, n),
+  age_max_out  = rep(100, n),
+  parameters   = "Pf_Smith2007")
+
+prev_dat_ben_2021_sf$PR_all_age_U <- mapply(
+  convertPrevalence,
+  prev         = prev_dat_ben_2021_sf$PfPR_2_10_u,
+  age_min_in   = rep(2, n),
+  age_max_in   = rep(10, n),
+  age_min_out  = rep(0, n),
+  age_max_out  = rep(99, n),
+  parameters   = "Pf_Smith2007")
+
+prev_dat_ben_2021_sf$PR_all_age_L <- mapply(
+  convertPrevalence,
+  prev         = prev_dat_ben_2021_sf$PfPR_2_10_l,
+  age_min_in   = rep(2, n),
+  age_max_in   = rep(10, n),
+  age_min_out  = rep(0, n),
+  age_max_out  = rep(99, n),
+  parameters   = "Pf_Smith2007")
+
+
+ben_pr_pf_shp_microscopy$PRpf_map <- prev_dat_ben_2021_sf$PR_all_age
+
+ben_pr_pf_shp_microscopy <- ben_pr_pf_shp_microscopy |> 
+  mutate(map_comal_PRpf_diff = PRpf_map - pfPR_in)
+################################################################################
+#                                 Cameroon case                                #
+################################################################################
+
+cmr_vect <- vect(shp_cmr |> st_transform(4326))
+
+pfpr_2021_cmr <- crop(pfpr_2021_africa, cmr_vect)
+pfpr_2021_cmr <- terra::mask(pfpr_2021_cmr, cmr_vect)
+
+
+prev_dat_cmr_2021 <- terra::extract(pfpr_2021_cmr, cmr_vect)
+
+prev_summary <- prev_dat_cmr_2021 %>%
+  group_by(ID) %>%
+  summarise(
+    PfPR_2_10   = mean(Prev_mean, na.rm = TRUE),
+    PfPR_2_10_l = mean(lci, na.rm = TRUE),
+    PfPR_2_10_u = mean(uci, na.rm = TRUE)
+  )
+
+
+prev_dat_cmr_2021_sf <- shp_cmr %>% 
+  mutate(PfPR_2_10   =  prev_summary$PfPR_2_10,
+         PfPR_2_10_l = prev_summary$PfPR_2_10_l,
+         PfPR_2_10_u = prev_summary$PfPR_2_10_u)
+
+
+# Conversion of the prevalence to all age group
+
+n <- nrow(prev_dat_cmr_2021_sf)
+
+prev_dat_cmr_2021_sf$PR_all_age <- mapply(
+  convertPrevalence,
+  prev         = prev_dat_cmr_2021_sf$PfPR_2_10,
+  age_min_in   = rep(2, n),
+  age_max_in   = rep(10, n),
+  age_min_out  = rep(0, n),
+  age_max_out  = rep(100, n),
+  parameters   = "Pf_Smith2007")
+
+prev_dat_cmr_2021_sf$PR_all_age_U <- mapply(
+  convertPrevalence,
+  prev         = prev_dat_cmr_2021_sf$PfPR_2_10_u,
+  age_min_in   = rep(2, n),
+  age_max_in   = rep(10, n),
+  age_min_out  = rep(0, n),
+  age_max_out  = rep(99, n),
+  parameters   = "Pf_Smith2007")
+
+prev_dat_cmr_2021_sf$PR_all_age_L <- mapply(
+  convertPrevalence,
+  prev         = prev_dat_cmr_2021_sf$PfPR_2_10_l,
+  age_min_in   = rep(2, n),
+  age_max_in   = rep(10, n),
+  age_min_out  = rep(0, n),
+  age_max_out  = rep(99, n),
+  parameters   = "Pf_Smith2007")
+
+cmr_pr_pf_shp_microscopy$PRpf_map <- prev_dat_cmr_2021_sf$PR_all_age
+
+cmr_pr_pf_shp_microscopy <- cmr_pr_pf_shp_microscopy |> 
+  mutate(map_comal_PRpf_diff = PRpf_map - pfPR_in)
+
+################################################################################
+#                                 Congo case                                   #
+################################################################################
+
+con_vect <- vect(shp_con |> st_transform(4326))
+
+pfpr_2021_con <- crop(pfpr_2021_africa, con_vect)
+pfpr_2021_con <- terra::mask(pfpr_2021_con, con_vect)
+
+
+prev_dat_con_2021 <- terra::extract(pfpr_2021_con, con_vect)
+
+prev_summary <- prev_dat_con_2021 %>%
+  group_by(ID) %>%
+  summarise(
+    PfPR_2_10   = mean(Prev_mean, na.rm = TRUE),
+    PfPR_2_10_l = mean(lci, na.rm = TRUE),
+    PfPR_2_10_u = mean(uci, na.rm = TRUE)
+  )
+
+
+prev_dat_con_2021_sf <- shp_con %>% 
+  mutate(PfPR_2_10   =  prev_summary$PfPR_2_10,
+         PfPR_2_10_l = prev_summary$PfPR_2_10_l,
+         PfPR_2_10_u = prev_summary$PfPR_2_10_u)
+
+
+# Conversion of the prevalence to all age group
+
+n <- nrow(prev_dat_con_2021_sf)
+
+prev_dat_con_2021_sf$PR_all_age <- mapply(
+  convertPrevalence,
+  prev         = prev_dat_con_2021_sf$PfPR_2_10,
+  age_min_in   = rep(2, n),
+  age_max_in   = rep(10, n),
+  age_min_out  = rep(0, n),
+  age_max_out  = rep(100, n),
+  parameters   = "Pf_Smith2007")
+
+prev_dat_con_2021_sf$PR_all_age_U <- mapply(
+  convertPrevalence,
+  prev         = prev_dat_con_2021_sf$PfPR_2_10_u,
+  age_min_in   = rep(2, n),
+  age_max_in   = rep(10, n),
+  age_min_out  = rep(0, n),
+  age_max_out  = rep(99, n),
+  parameters   = "Pf_Smith2007")
+
+prev_dat_con_2021_sf$PR_all_age_L <- mapply(
+  convertPrevalence,
+  prev         = prev_dat_con_2021_sf$PfPR_2_10_l,
+  age_min_in   = rep(2, n),
+  age_max_in   = rep(10, n),
+  age_min_out  = rep(0, n),
+  age_max_out  = rep(99, n),
+  parameters   = "Pf_Smith2007")
+
+con_pr_pf_shp_microscopy$PRpf_map <- prev_dat_con_2021_sf$PR_all_age
+
+con_pr_pf_shp_microscopy <- con_pr_pf_shp_microscopy |> 
+  mutate(map_comal_PRpf_diff = PRpf_map - pfPR_in)
+
+
+################################################################################
+#                                  Gabon case                                  #
+################################################################################
+
+gab_vect <- vect(shp_gab |> st_transform(4326))
+
+pfpr_2021_gab <- crop(pfpr_2021_africa, gab_vect)
+pfpr_2021_gab <- terra::mask(pfpr_2021_gab, gab_vect)
+
+
+prev_dat_gab_2021 <- terra::extract(pfpr_2021_gab, gab_vect)
+
+prev_summary <- prev_dat_gab_2021 %>%
+  group_by(ID) %>%
+  summarise(
+    PfPR_2_10   = mean(Prev_mean, na.rm = TRUE),
+    PfPR_2_10_l = mean(lci, na.rm = TRUE),
+    PfPR_2_10_u = mean(uci, na.rm = TRUE)
+  )
+
+
+prev_dat_gab_2021_sf <- shp_gab %>% 
+  mutate(PfPR_2_10   =  prev_summary$PfPR_2_10,
+         PfPR_2_10_l = prev_summary$PfPR_2_10_l,
+         PfPR_2_10_u = prev_summary$PfPR_2_10_u)
+
+
+# Conversion of the prevalence to all age group
+
+n <- nrow(prev_dat_gab_2021_sf)
+
+prev_dat_gab_2021_sf$PR_all_age <- mapply(
+  convertPrevalence,
+  prev         = prev_dat_gab_2021_sf$PfPR_2_10,
+  age_min_in   = rep(2, n),
+  age_max_in   = rep(10, n),
+  age_min_out  = rep(0, n),
+  age_max_out  = rep(100, n),
+  parameters   = "Pf_Smith2007")
+
+prev_dat_gab_2021_sf$PR_all_age_U <- mapply(
+  convertPrevalence,
+  prev         = prev_dat_gab_2021_sf$PfPR_2_10_u,
+  age_min_in   = rep(2, n),
+  age_max_in   = rep(10, n),
+  age_min_out  = rep(0, n),
+  age_max_out  = rep(99, n),
+  parameters   = "Pf_Smith2007")
+
+prev_dat_gab_2021_sf$PR_all_age_L <- mapply(
+  convertPrevalence,
+  prev         = prev_dat_gab_2021_sf$PfPR_2_10_l,
+  age_min_in   = rep(2, n),
+  age_max_in   = rep(10, n),
+  age_min_out  = rep(0, n),
+  age_max_out  = rep(99, n),
+  parameters   = "Pf_Smith2007")
+
+gab_pr_pf_shp_microscopy$PRpf_map <- prev_dat_gab_2021_sf$PR_all_age
+
+gab_pr_pf_shp_microscopy <- gab_pr_pf_shp_microscopy |> 
+  mutate(map_comal_PRpf_diff = PRpf_map - pfPR_in)
+```
+
+
+```{r}
+#| label: Benin visualization
+
+pal10 <- colorRampPalette(rev(brewer.pal(11, "RdYlGn")))(10)
+
+############################# P. malariae (PCR) ################################
+
+ben_admin1 <- ggplot(ben_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = PmPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in Benin within sample range")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/Pm_pr_estimated/2021_benin_pm_admin_level_in_sample.pdf",
+       plot = ben_admin1, width = 6, height = 4, dpi = 300)
+
+ben_admin2 <- ggplot(ben_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = PmPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in Benin\n
+       prediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/Pm_pr_estimated/2021_benin_pm_admin_level_sample_range.pdf",
+       plot = ben_admin2, width = 6, height = 4, dpi = 300)
+
+ben_admin3 <- ggplot(ben_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = PmPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in Benin regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/Pm_pr_estimated/2021_benin_pm_admin_level_regardless_range_pcr.pdf",
+       plot = ben_admin3, width = 6, height = 4, dpi = 300)
+
+ben_admin4 <- ggplot(ben_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/Pm_pr_estimated/2021_benin_pm_admin_level_uncertainty_pcr.pdf",
+       plot = ben_admin4, width = 6, height = 4, dpi = 300)
+
+############################ P. malariae (microscopy) ##########################
+
+ben_admin1 <- ggplot(ben_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = PmPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in Benin within sample range")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/pm_pr_estimated/2021_benin_pm_admin_level_in_sample_microscopy.pdf",
+       plot = ben_admin1, width = 6, height = 4, dpi = 300)
+
+ben_admin2 <- ggplot(ben_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = PmPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in Benin\nprediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/pm_pr_estimated/2021_benin_pm_admin_level_sample_range_microscopy.pdf",
+       plot = ben_admin2, width = 6, height = 4, dpi = 300)
+
+ben_admin3 <- ggplot(ben_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = PmPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in Benin regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/pm_pr_estimated/2021_benin_pm_admin_level_regardless_range_microscopy.pdf",
+       plot = ben_admin3, width = 6, height = 4, dpi = 300)
+
+ben_admin4 <- ggplot(ben_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/pm_pr_estimated/2021_benin_pm_admin_level_uncertainty_microscopy.pdf",
+       plot = ben_admin4, width = 6, height = 4, dpi = 300)
+
+
+############################ P. falciparum (PCR) ###############################
+
+ben_admin1 <- ggplot(ben_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = pfPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in Benin within sample range")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/Pf_pr_estimated/2021_benin_pf_admin_level_in_sample.pdf",
+       plot = ben_admin1, width = 6, height = 4, dpi = 300)
+
+ben_admin2 <- ggplot(ben_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = pfPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in Benin\n
+       prediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/Pf_pr_estimated/2021_benin_pf_admin_level_sample_range.pdf",
+       plot = ben_admin2, width = 6, height = 4, dpi = 300)
+
+ben_admin3 <- ggplot(ben_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = pfPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in Benin regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/Pf_pr_estimated/2021_benin_pf_admin_level_regardless_range_pcr.pdf",
+       plot = ben_admin3, width = 6, height = 4, dpi = 300)
+
+ben_admin4 <- ggplot(ben_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/Pf_pr_estimated/2021_benin_pf_admin_level_uncertainty_pcr.pdf",
+       plot = ben_admin4, width = 6, height = 4, dpi = 300)
+
+############################ P. falciparum (microscopy) ##########################
+
+ben_admin1 <- ggplot(ben_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = pfPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in Benin within sample range")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/pf_pr_estimated/2021_benin_pf_admin_level_in_sample_microscopy.pdf",
+       plot = ben_admin1, width = 6, height = 4, dpi = 300)
+
+ben_admin2 <- ggplot(ben_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = pfPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in Benin\nprediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/pf_pr_estimated/2021_benin_pf_admin_level_sample_range_microscopy.pdf",
+       plot = ben_admin2, width = 6, height = 4, dpi = 300)
+
+ben_admin3 <- ggplot(ben_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = pfPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in Benin regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/pf_pr_estimated/2021_benin_pf_admin_level_regardless_range_microscopy.pdf",
+       plot = ben_admin3, width = 6, height = 4, dpi = 300)
+
+ben_admin4 <- ggplot(ben_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/ben_output/pf_pr_estimated/2021_benin_pf_admin_level_uncertainty_microscopy.pdf",
+       plot = ben_admin4, width = 6, height = 4, dpi = 300)
+
+
+```
+
+
+```{r}
+#| label: Cameroon visualization
+
+pal10 <- colorRampPalette(rev(brewer.pal(11, "RdYlGn")))(10)
+
+############################# P. malariae (PCR) ################################
+
+cmr_admin1 <- ggplot(cmr_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = PmPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in cameroon within sample range")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/Pm_pr_estimated/2021_cameroon_pm_admin_level_in_sample.pdf",
+       plot = cmr_admin1, width = 6, height = 4, dpi = 300)
+
+cmr_admin2 <- ggplot(cmr_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = PmPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in cameroon\n
+       prediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/Pm_pr_estimated/2021_cameroon_pm_admin_level_sample_range.pdf",
+       plot = cmr_admin2, width = 6, height = 4, dpi = 300)
+
+cmr_admin3 <- ggplot(cmr_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = PmPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in cameroon regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/Pm_pr_estimated/2021_cameroon_pm_admin_level_regardless_range_pcr.pdf",
+       plot = cmr_admin3, width = 6, height = 4, dpi = 300)
+
+cmr_admin4 <- ggplot(cmr_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/Pm_pr_estimated/2021_cameroon_pm_admin_level_uncertainty_pcr.pdf",
+       plot = cmr_admin4, width = 6, height = 4, dpi = 300)
+
+
+############################ P. malariae (microscopy) ##########################
+
+cmr_admin1 <- ggplot(cmr_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = PmPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in cameroon within sample range")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/pm_pr_estimated/2021_cameroon_pm_admin_level_in_sample_microscopy.pdf",
+       plot = cmr_admin1, width = 6, height = 4, dpi = 300)
+
+cmr_admin2 <- ggplot(cmr_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = PmPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in cameroon\nprediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/pm_pr_estimated/2021_cameroon_pm_admin_level_sample_range_microscopy.pdf",
+       plot = cmr_admin2, width = 6, height = 4, dpi = 300)
+
+cmr_admin3 <- ggplot(cmr_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = PmPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in cameroon regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/pm_pr_estimated/2021_cameroon_pm_admin_level_regardless_range_microscopy.pdf",
+       plot = cmr_admin3, width = 6, height = 4, dpi = 300)
+
+cmr_admin4 <- ggplot(cmr_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/pm_pr_estimated/2021_cameroon_pm_admin_level_uncertainty_microscopy.pdf",
+       plot = cmr_admin4, width = 6, height = 4, dpi = 300)
+
+
+############################ P. falciparum (PCR) ###############################
+
+cmr_admin1 <- ggplot(cmr_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = pfPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in cameroon within sample range")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/Pf_pr_estimated/2021_cameroon_pf_admin_level_in_sample.pdf",
+       plot = cmr_admin1, width = 6, height = 4, dpi = 300)
+
+cmr_admin2 <- ggplot(cmr_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = pfPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in cameroon\n
+       prediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/Pf_pr_estimated/2021_cameroon_pf_admin_level_sample_range.pdf",
+       plot = cmr_admin2, width = 6, height = 4, dpi = 300)
+
+cmr_admin3 <- ggplot(cmr_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = pfPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in cameroon regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/Pf_pr_estimated/2021_cameroon_pf_admin_level_regardless_range_pcr.pdf",
+       plot = cmr_admin3, width = 6, height = 4, dpi = 300)
+
+cmr_admin4 <- ggplot(cmr_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/Pf_pr_estimated/2021_cameroon_pf_admin_level_uncertainty_pcr.pdf",
+       plot = cmr_admin4, width = 6, height = 4, dpi = 300)
+
+############################ P. falciparum (microscopy) ##########################
+
+cmr_admin1 <- ggplot(cmr_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = pfPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in cameroon within sample range")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/pf_pr_estimated/2021_cameroon_pf_admin_level_in_sample_microscopy.pdf",
+       plot = cmr_admin1, width = 6, height = 4, dpi = 300)
+
+cmr_admin2 <- ggplot(cmr_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = pfPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in cameroon\nprediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/pf_pr_estimated/2021_cameroon_pf_admin_level_sample_range_microscopy.pdf",
+       plot = cmr_admin2, width = 6, height = 4, dpi = 300)
+
+cmr_admin3 <- ggplot(cmr_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = pfPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in cameroon regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/pf_pr_estimated/2021_cameroon_pf_admin_level_regardless_range_microscopy.pdf",
+       plot = cmr_admin3, width = 6, height = 4, dpi = 300)
+
+cmr_admin4 <- ggplot(cmr_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/cmr_output/pf_pr_estimated/2021_cameroon_pf_admin_level_uncertainty_microscopy.pdf",
+       plot = cmr_admin4, width = 6, height = 4, dpi = 300)
+
+
+```
+
+
+```{r}
+#| label: Congo visualization
+
+pal10 <- colorRampPalette(rev(brewer.pal(11, "RdYlGn")))(10)
+
+############################# P. malariae (PCR) ################################
+
+cong_admin1 <- ggplot(con_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = PmPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in congo within sample range")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/Pm_pr_estimated/2021_congo_pm_admin_level_in_sample.pdf",
+       plot = cong_admin1, width = 6, height = 4, dpi = 300)
+
+cong_admin2 <- ggplot(con_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = PmPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in congo\n
+       prediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/Pm_pr_estimated/2021_congo_pm_admin_level_sample_range.pdf",
+       plot = cong_admin2, width = 6, height = 4, dpi = 300)
+
+cong_admin3 <- ggplot(con_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = PmPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in congo regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/Pm_pr_estimated/2021_congo_pm_admin_level_regardless_range_pcr.pdf",
+       plot = cong_admin3, width = 6, height = 4, dpi = 300)
+
+cong_admin4 <- ggplot(con_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/Pm_pr_estimated/2021_congo_pm_admin_level_uncertainty_pcr.pdf",
+       plot = cong_admin4, width = 6, height = 4, dpi = 300)
+
+
+############################ P. malariae (microscopy) ##########################
+
+cong_admin1 <- ggplot(con_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = PmPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in congo within sample range")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/pm_pr_estimated/2021_congo_pm_admin_level_in_sample_microscopy.pdf",
+       plot = cong_admin1, width = 6, height = 4, dpi = 300)
+
+cong_admin2 <- ggplot(con_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = PmPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in congo\nprediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/pm_pr_estimated/2021_congo_pm_admin_level_sample_range_microscopy.pdf",
+       plot = cong_admin2, width = 6, height = 4, dpi = 300)
+
+cong_admin3 <- ggplot(con_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = PmPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in congo regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/pm_pr_estimated/2021_congo_pm_admin_level_regardless_range_microscopy.pdf",
+       plot = cong_admin3, width = 6, height = 4, dpi = 300)
+
+cong_admin4 <- ggplot(con_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/pm_pr_estimated/2021_congo_pm_admin_level_uncertainty_microscopy.pdf",
+       plot = cong_admin4, width = 6, height = 4, dpi = 300)
+
+
+############################ P. falciparum (PCR) ###############################
+
+cong_admin1 <- ggplot(con_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = pfPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in congo within sample range")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/Pf_pr_estimated/2021_congo_pf_admin_level_in_sample.pdf",
+       plot = cong_admin1, width = 6, height = 4, dpi = 300)
+
+cong_admin2 <- ggplot(con_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = pfPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in congo\n
+       prediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/Pf_pr_estimated/2021_congo_pf_admin_level_sample_range.pdf",
+       plot = cong_admin2, width = 6, height = 4, dpi = 300)
+
+cong_admin3 <- ggplot(con_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = pfPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in congo regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/Pf_pr_estimated/2021_congo_pf_admin_level_regardless_range_pcr.pdf",
+       plot = cong_admin3, width = 6, height = 4, dpi = 300)
+
+cong_admin4 <- ggplot(con_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/Pf_pr_estimated/2021_congo_pf_admin_level_uncertainty_pcr.pdf",
+       plot = cong_admin4, width = 6, height = 4, dpi = 300)
+
+############################ P. falciparum (microscopy) ##########################
+
+cong_admin1 <- ggplot(con_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = pfPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in congo within sample range")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/pf_pr_estimated/2021_congo_pf_admin_level_in_sample_microscopy.pdf",
+       plot = cong_admin1, width = 6, height = 4, dpi = 300)
+
+cong_admin2 <- ggplot(con_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = pfPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in congo\nprediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/pf_pr_estimated/2021_congo_pf_admin_level_sample_range_microscopy.pdf",
+       plot = cong_admin2, width = 6, height = 4, dpi = 300)
+
+cong_admin3 <- ggplot(con_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = pfPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in congo regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/pf_pr_estimated/2021_congo_pf_admin_level_regardless_range_microscopy.pdf",
+       plot = cong_admin3, width = 6, height = 4, dpi = 300)
+
+cong_admin4 <- ggplot(con_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/cong_output/pf_pr_estimated/2021_congo_pf_admin_level_uncertainty_microscopy.pdf",
+       plot = cong_admin4, width = 6, height = 4, dpi = 300)
+
+
+```
+
+
+```{r}
+#| label: gabon visualization
+
+pal10 <- colorRampPalette(rev(brewer.pal(11, "RdYlGn")))(10)
+
+############################# P. malariae (PCR) ################################
+
+gab_admin1 <- ggplot(gab_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = PmPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in gabon within sample range")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/Pm_pr_estimated/2021_gabon_pm_admin_level_in_sample.pdf",
+       plot = gab_admin1, width = 6, height = 4, dpi = 300)
+
+gab_admin2 <- ggplot(gab_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = PmPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in gabon\n
+       prediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/Pm_pr_estimated/2021_gabon_pm_admin_level_sample_range.pdf",
+       plot = gab_admin2, width = 6, height = 4, dpi = 300)
+
+gab_admin3 <- ggplot(gab_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = PmPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in gabon regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/Pm_pr_estimated/2021_gabon_pm_admin_level_regardless_range_pcr.pdf",
+       plot = gab_admin3, width = 6, height = 4, dpi = 300)
+
+gab_admin4 <- ggplot(gab_pr_pm_shp_pcr) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/Pm_pr_estimated/2021_gabon_pm_admin_level_uncertainty_pcr.pdf",
+       plot = gab_admin4, width = 6, height = 4, dpi = 300)
+
+
+############################ P. malariae (microscopy) ##########################
+
+gab_admin1 <- ggplot(gab_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = PmPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in gabon within sample range")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/pm_pr_estimated/2021_gabon_pm_admin_level_in_sample_microscopy.pdf",
+       plot = gab_admin1, width = 6, height = 4, dpi = 300)
+
+gab_admin2 <- ggplot(gab_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = PmPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in gabon\nprediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/pm_pr_estimated/2021_gabon_pm_admin_level_sample_range_microscopy.pdf",
+       plot = gab_admin2, width = 6, height = 4, dpi = 300)
+
+gab_admin3 <- ggplot(gab_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = PmPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. malariae",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. m in gabon regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/pm_pr_estimated/2021_gabon_pm_admin_level_regardless_range_microscopy.pdf",
+       plot = gab_admin3, width = 6, height = 4, dpi = 300)
+
+gab_admin4 <- ggplot(gab_pr_pm_shp_microscopy) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/pm_pr_estimated/2021_gabon_pm_admin_level_uncertainty_microscopy.pdf",
+       plot = gab_admin4, width = 6, height = 4, dpi = 300)
+
+
+############################ P. falciparum (PCR) ###############################
+
+gab_admin1 <- ggplot(gab_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = pfPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in gabon within sample range")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/Pf_pr_estimated/2021_gabon_pf_admin_level_in_sample.pdf",
+       plot = gab_admin1, width = 6, height = 4, dpi = 300)
+
+gab_admin2 <- ggplot(gab_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = pfPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in gabon\n
+       prediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/Pf_pr_estimated/2021_gabon_pf_admin_level_sample_range.pdf",
+       plot = gab_admin2, width = 6, height = 4, dpi = 300)
+
+gab_admin3 <- ggplot(gab_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = pfPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in gabon regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/Pf_pr_estimated/2021_gabon_pf_admin_level_regardless_range_pcr.pdf",
+       plot = gab_admin3, width = 6, height = 4, dpi = 300)
+
+gab_admin4 <- ggplot(gab_pr_pf_shp_pcr) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/Pf_pr_estimated/2021_gabon_pf_admin_level_uncertainty_pcr.pdf",
+       plot = gab_admin4, width = 6, height = 4, dpi = 300)
+
+############################ P. falciparum (microscopy) ##########################
+
+gab_admin1 <- ggplot(gab_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = pfPR_in)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in gabon within sample range")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/pf_pr_estimated/2021_gabon_pf_admin_level_in_sample_microscopy.pdf",
+       plot = gab_admin1, width = 6, height = 4, dpi = 300)
+
+gab_admin2 <- ggplot(gab_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = pfPR_range)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in gabon\nprediction grid clamped to sample range")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/pf_pr_estimated/2021_gabon_pf_admin_level_sample_range_microscopy.pdf",
+       plot = gab_admin2, width = 6, height = 4, dpi = 300)
+
+gab_admin3 <- ggplot(gab_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = pfPR_raw)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in gabon regardless sample range")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/pf_pr_estimated/2021_gabon_pf_admin_level_regardless_range_microscopy.pdf",
+       plot = gab_admin3, width = 6, height = 4, dpi = 300)
+
+gab_admin4 <- ggplot(gab_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = CI_width)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Credible interval width",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Prevalence estimates uncertainty")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/pf_pr_estimated/2021_gabon_pf_admin_level_uncertainty_microscopy.pdf",
+       plot = gab_admin4, width = 6, height = 4, dpi = 300)
+
+
+gab_admin4 <- ggplot(gab_pr_pf_shp_microscopy) +
+  geom_sf(aes(fill = map_comal_PRpf_diff)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = c(-0.3, -0.2, -0.1, 0, 0.1),
+    limits = c(-0.3, 0.1),
+    name = "Difference in prevalence",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Difference in prevalence estimates between COMAL and MAP")
+
+ggsave("Outputs/africa_output/Country_level/gab_output/pf_pr_estimated/2021_gabon_pf_admin_level_diff.pdf",
+       plot = gab_admin4, width = 6, height = 4, dpi = 300)
+
+```
+
+```{r}
+
+
+gab_admin3 <- ggplot(prev_dat_con_2021_sf) +
+  geom_sf(aes(fill = PR_all_age)) +
+  scale_fill_stepsn(
+    colours = pal10,
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    name = "Prevalence of P. falciparum",
+    na.value = "transparent",
+    guide = guide_coloursteps(even.steps = TRUE, show.limits = TRUE)
+  ) +
+  theme_void() +
+  labs(title = "Annual prevalence of P. f in gabon regardless sample range")
+```
+

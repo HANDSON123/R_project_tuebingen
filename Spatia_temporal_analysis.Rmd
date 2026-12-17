@@ -1,0 +1,2383 @@
+---
+title: "Spatio-temporal analysis of P. malariae prevalence in Africa"
+author: "Ndim Handson NSANI"
+date: "2026-11-24"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r}
+#load necessary libraries
+library(sf)
+library(reshape2)
+library(ggcorrplot)
+library(leaflet)
+library(ggplot2)
+library(RColorBrewer)
+library(leafpop)
+library(readr)
+library(tidyverse)
+library(readxl)
+library(corrplot)
+library(MODISTools)
+library(terra)
+library(tidyterra)
+library(mapview)
+library(spData)
+library(gganimate)
+library(htmlwidgets)
+library(webshot)
+library(chirps)
+library(viridis)
+library(patchwork)
+library(GGally)
+library(spdep)
+library(INLA)
+library(leafsync)
+library(SpatialEpi)
+library(geodata)
+library(car)
+library(gstat)
+library(nngeo)
+library(tidygeocoder)
+library(malariaAtlas)
+library(rmapshaper)
+library(tidytext)
+library(AER) #over dispersion package
+library(fmesher)
+library(Hmisc)
+library(dplyr)
+library(FNN)
+library(glmmTMB)
+library(modEvA)
+```
+
+
+```{r}
+#| label : Data
+
+#load the data
+
+data_base <- read_excel("data/Africa_spatiotemporal_data/Base_P_malariae_v2_updated_v5.xlsx")
+data_base <- data_base |> 
+  mutate(year = End_year,
+         pr   = `P. malariae positive`/Tested) |> 
+  select(- `Prevalence (%)`) |> 
+  rename(country  = Country,
+         positive = `P. malariae positive`) |> 
+  select(country, lat, lon, Tested, positive, pr, year)
+
+data_base <- st_as_sf(data_base, coords = c("lon", "lat"), crs = 4326)
+
+ben_data <- st_read("data/Africa_spatiotemporal_data/spatial_data_sample_ben.gpkg")
+con_data <- st_read("data/Africa_spatiotemporal_data/spatial_data_sample_cong.gpkg")
+cmr_data <- st_read("data/Africa_spatiotemporal_data/spatial_data_sample_cmr_cluster.gpkg")
+gab_data <- st_read("data/Africa_spatiotemporal_data/spatial_data_sample_gab.gpkg")
+
+ben_data <- ben_data |> 
+  select(Number_of_participant_tot, Number_of_infected_tot_pm, PR_Pm_tot, year, geom) |> 
+  rename(Tested   = Number_of_participant_tot,
+         positive = Number_of_infected_tot_pm,
+         pr       = PR_Pm_tot)|> 
+  mutate(country  = "Benin") |> 
+  select(country, Tested, positive, pr, year, geom)
+
+con_data <- con_data |> 
+  select(Number_of_participant_tot, Number_of_infected_tot_pm, PR_Pm_tot, year, geom) |> 
+  rename(Tested   = Number_of_participant_tot,
+         positive = Number_of_infected_tot_pm,
+         pr       = PR_Pm_tot)|> 
+  mutate(country  = "Republic of the Congo")|> 
+  select(country, Tested, positive, pr, year, geom)
+
+cmr_data <- cmr_data |> 
+  select(Number_of_participant_tot, Number_of_infected_tot_pm, PR_Pm_tot, year, geom) |> 
+  rename(Tested   = Number_of_participant_tot,
+         positive = Number_of_infected_tot_pm,
+         pr       = PR_Pm_tot)|> 
+  mutate(country  = "Cameroon")|> 
+  select(country, Tested, positive, pr, year, geom)
+
+gab_data <- gab_data |> 
+  select(Number_of_participant_tot, Number_of_infected_tot_pm, PR_Pm_tot, year, geom) |> 
+  rename(Tested   = Number_of_participant_tot,
+         positive = Number_of_infected_tot_pm,
+         pr       = PR_Pm_tot) |> 
+  mutate(country  = "Gabon")|> 
+  select(country, Tested, positive, pr, year, geom)
+
+data_base_1 <- ben_data |> 
+  bind_rows(cmr_data) |> 
+  bind_rows(con_data) |> 
+  bind_rows(gab_data)
+
+data_base_final <- data_base |> 
+  bind_rows(data_base_1 |> rename(geometry = geom))
+
+data_base_final_1 <- data_base_final |> 
+  group_by(year, geometry) |> 
+  mutate(Tested   = sum(Tested, na.rm = T),
+         positive = sum(positive, na.rm = T),
+         pr       = positive/Tested) |> 
+  ungroup()
+
+st_write(data_base_final_1, "data/Africa_spatiotemporal_data/data_base_final.gpkg", append = FALSE)
+```
+
+# 1 - Sample size and distribution
+```{r}
+data_base_final <- st_read("data/Africa_spatiotemporal_data/data_base_sample.gpkg")
+grid_africa     <- st_read("data/Africa_spatiotemporal_data/grid_data_for_prediction_country_sf.gpkg")
+
+shp_africa <- st_read("data/Africa_data/shp_africa/Africa_simplified.shp")
+
+country_list <- c("Ghana", "Gabon", "Uganda", "Benin", "Central African Republic",
+                  "Sierra Leone", "Kenya", "Tanzania", "Cameroon", "Niger",
+                  "Congo - Kinshasa", "Congo - Brazzaville", "Nigeria")
+
+shp_countries <- shp_africa |> filter(country %in% country_list) |> 
+  select(country, shapeName, geometry) |> 
+  rename(district = shapeName)
+
+# Overall
+nrow(data_base_final)                                   # number of site-year records
+sum(data_base_final$Tested)                             # total people tested
+n_distinct(data_base_final$lon, data_base_final$lat)    # number of unique sites
+summary(data_base_final$Tested)
+
+# By year
+by_year <- data_base_final |>
+  sf::st_drop_geometry() |>
+  dplyr::group_by(year) |>
+  dplyr::summarise(records = dplyr::n(),
+                   sites = dplyr::n_distinct(lon, lat),
+                   tested = sum(Tested),
+                   positive = sum(positive))
+print(by_year)
+
+country_by_year <- data_base_final |>
+  sf::st_drop_geometry() |>
+  dplyr::group_by(country, year) |>
+  dplyr::summarise(records = dplyr::n(),
+                   sites = dplyr::n_distinct(lon, lat),
+                   tested = sum(Tested),
+                   positive = sum(positive))
+
+print(country_by_year)
+# Sites with repeated measurements (matters for the temporal part)
+rep_sites <- data_base_final |>
+  sf::st_drop_geometry() |> 
+  group_by(lon, lat) |>
+  summarise(n_years = n_distinct(year), .groups = "drop")
+
+table(rep_sites$n_years)
+
+# By country or region, if you have such a column
+# dat_site |> group_by(country) |> summarise(records = n(), tested = sum(tested))
+
+# Distribution of the number tested per record
+ggplot(data_base_final, aes(Tested)) +
+  geom_histogram(bins = 10) +
+  scale_x_log10() +
+  labs(x = "Number tested (log scale)", y = "Records")
+
+# Records with very small samples (prevalence from them is noisy)
+mean(data_base_final$Tested < 10)
+
+
+ggplot(country_by_year, aes(x = as.factor(year), y = as.factor(country)))+
+  geom_point()
+
+
+survey_summary <- data_base_final |>
+  group_by(country, year) |>
+  summarise(
+    n_sites = dplyr::n_distinct(lon, lat),
+    .groups = "drop"
+  ) |>
+  mutate(
+    site_category = case_when(
+      n_sites == 1 ~ "1",
+      n_sites <= 5 ~ "2–5",
+      n_sites <= 10 ~ "6–10",
+      n_sites <= 15 ~ "11–15",
+      n_sites <= 20 ~ "16–20"
+    ),
+    site_category = factor(
+      site_category,
+      levels = c("1", "2–5", "6–10", "11–15", "16–20")
+    )
+  )
+
+Africa_prev_1 <- ggplot(
+  survey_summary,
+  aes(
+    x = year,
+    y = country,
+    size = site_category
+  )
+) +
+  geom_point(
+    colour = "steelblue",
+    alpha = 0.8
+  ) +
+  scale_size_manual(
+    values = c(
+      "1" = 2.5,
+      "2–5" = 4,
+      "6–10" = 6,
+      "11–15" = 8,
+      "16–20" = 10
+    ),
+    name = "Number of sampled sites"
+  ) +
+  scale_x_continuous(
+    breaks = 2016:2023,
+    limits = c(2015.5, 2023.5)
+  ) +
+  labs(
+    x = "Year of data collection",
+    y = "Country",
+    title = expression(
+      "Geographical and temporal distribution of " *
+        italic("P. malariae") * " surveys"
+    )
+  ) +
+  theme_bw() +
+  theme(
+    panel.grid.minor = element_blank(),
+    panel.grid.major.y = element_blank(),
+    axis.text = element_text(colour = "black"),
+    plot.title = element_text(face = "bold")
+  )
+
+ggsave("Outputs/Africa_spatiotemporal_output/raw_africa_pr_geo_distribution.png",
+        plot = Africa_prev_1, width = 8, height = 6, dpi = 300)
+```
+
+
+# 2 - Raw prevalence
+```{r}
+# Prevalence by year with confidence intervals (pooled over sites)
+
+wilson <- function(x, n, conf.level = 0.95) {
+  z      <- qnorm(1 - (1 - conf.level) / 2)
+  p      <- x / n
+  denom  <- 1 + z^2 / n
+  centre <- (p + z^2 / (2 * n)) / denom
+  half   <- z * sqrt(p * (1 - p) / n + z^2 / (4 * n^2)) / denom
+  data.frame(lower = centre - half, upper = centre + half)
+}
+
+prev_year <-  data_base_final |>
+  group_by(year) |>
+  summarise(positive = sum(positive), Tested = sum(Tested), .groups = "drop") |>
+  mutate(prev = positive / Tested,
+         wilson(positive, Tested))
+
+ggplot(prev_year, aes(year, prev)) +
+  geom_pointrange(aes(ymin = lower, ymax = upper)) +
+  geom_line() +
+  scale_x_continuous(breaks = 2016:2025) +
+  labs(y = "Observed prevalence")
+
+# Distribution of site-level prevalence (weight: each record counts equally here)
+ggplot(data_base_final, aes(pr)) +
+  geom_histogram(bins = 30) +
+  labs(x = "Observed prevalence per record")
+mean(data_base_final$positive == 0)                     # share of records with zero positives
+
+# Map of observed prevalence
+
+africa <- shp_africa |>
+  st_make_valid() |>
+  group_by(country) |>
+  summarise(geometry = st_union(geometry), .groups = "drop")
+
+
+Africa_prev_1 <- ggplot() +
+  geom_sf(data = africa, fill = "white", colour = "black") +
+  geom_sf(data = data_base_final |> filter(year != 2015), aes(colour = pr, size = Tested), alpha = 0.7) +
+  scale_colour_viridis_c(option = "magma", direction = -1, name = "Prevalence") +
+  scale_size_continuous(range = c(0.5, 3), name = "Tested") +
+  theme_minimal()
+
+ggsave("Outputs/Africa_spatiotemporal_output/raw_africa_pr_malariae_map_single.pdf",
+        plot = Africa_prev_1, width = 6, height = 4, dpi = 300)
+
+# Map by year, to see how the sampled places change
+Africa_prev_1 <- ggplot() +
+  geom_sf(data = africa, fill = "white", colour = "black") +
+  geom_sf(data = data_base_final|> filter(year != 2015), aes(colour = pr), size = 1.5) +
+  scale_colour_viridis_c(option = "magma", direction = -1, name = "Observed prevalence") +
+  facet_wrap(~ year) +
+  theme_minimal()+
+  theme_void()
+
+ggsave("Outputs/Africa_spatiotemporal_output/raw_africa_pr_malariae_map.png",
+        plot = Africa_prev_1, width = 6, height = 4, dpi = 300)
+```
+
+# 3- Coverage versus the prediction area
+```{r}
+
+# grid_sf_africa_sp     <- as(grid_africa |> st_transform(4326), "Spatial")
+# 
+# coords_data<- coordinates(grid_sf_africa_sp)
+# grid_africa$lon <- coords_data[,1]
+# grid_africa$lat <- coords_data[,2]
+
+
+laea <- "+proj=laea +lat_0=2 +lon_0=17 +datum=WGS84 +units=km"
+to_km <- function(lon, lat) {
+  st_as_sf(data.frame(lon, lat), coords = c("lon", "lat"), crs = 4326) |>
+    st_transform(laea) |> st_coordinates()
+}
+
+g_u <- grid_africa[!duplicated(grid_africa$cell), "cell"]   # one row per cell
+nrow(g_u)                                                   # expect about 1.34 million
+
+xy_u <- g_u |> st_centroid() |> st_transform(laea) |> st_coordinates()
+sites    <- distinct(data_base_final, lon, lat)
+xy_sites <- to_km(sites$lon, sites$lat)
+
+nn <- get.knnx(data = xy_sites, query = xy_u, k = 1)
+dist_km <- nn$nn.dist[, 1]
+
+pts <- vect(xy_u, type = "points",
+            atts = data.frame(dist_km = dist_km), crs = laea)
+names(pts)    # should show "dist_km"
+
+tmpl <- rast(ext(pts), resolution = 20, crs = laea)
+r    <- rasterize(pts, tmpl, field = "dist_km", fun = "mean")
+ncell(r)
+
+# Map of distance to nearest site
+
+r_df <- as.data.frame(r, xy = TRUE)
+names(r_df)[3] <- "dist_km"
+
+sites_km <- st_transform(data_base_final, laea)
+
+ggplot() +
+  geom_raster(data = r_df, aes(x, y, fill = dist_km)) +
+  scale_fill_viridis_c(option = "plasma", name = "Distance (km)") +
+  geom_sf(data = sites_km, size = 0.3, colour = "white") +
+  coord_sf(crs = laea) +
+  theme_minimal()+
+  theme_void()
+```
+
+# 4- Environmental coverage: do the sites cover the same conditions as the grid?
+```{r}
+covs <- c("ndvi", "rain", "temp", "pop", "elev", "trees", "cropland", "water", 
+          "dist_to_water", "built", "wetland", "itn", "dist_to_city")          # your names
+
+covs_selec <- c("pop", "trees", "cropland", "water", 
+          "dist_to_water", "built", "wetland")                                 # your names
+
+
+# Compare training and grid for each covariate (grid: sample for speed)
+grid_s <- grid_africa |> st_drop_geometry() |>
+  slice_sample(n = 1000000) |> select(all_of(covs)) |>
+  mutate(source = "Grid")
+
+site_s <- data_base_final |> st_drop_geometry() |> select(all_of(covs)) |> mutate(source = "Sites")
+
+big   <- c("pop", "dist_to_water", "rain", "temp", "elev")                      # add 1
+fracs <- c("built", "cropland", "trees", "water", "wetland", "ndvi")  # add a tiny constant
+
+prep <- function(df, source) {
+  df |>
+    st_drop_geometry() |> 
+    select(all_of(c(big, fracs))) |>
+    mutate(across(all_of(big),   ~ . + 1),
+           across(all_of(fracs), ~ . + 1e-18)) |>
+    pivot_longer(everything(), names_to = "covariate", values_to = "value") |>
+    mutate(source = source)
+}
+
+
+plot_df <- bind_rows(prep(grid_s, "Grid"), prep(site_s, "Sites"))
+
+
+# bind_rows(grid_s, site_s) |>
+#   pivot_longer(-source, names_to = "variable", values_to = "value") |>
+#   ggplot(aes(value, fill = source, colour = source)) +
+#   scale_x_log10()+
+#   geom_density(alpha = 0.3) +
+#   facet_wrap(~ variable, scales = "free") +
+#   theme_minimal()
+
+ggplot(plot_df, aes(value, fill = source, colour = source)) +
+  geom_density(alpha = 0.3) +
+  facet_wrap(~ covariate, scales = "free") +
+  scale_x_log10() +
+  theme_minimal()
+
+data_base_final_df <- data_base_final |> st_drop_geometry()
+
+# Share of grid cells outside the range sampled by the sites, per covariate
+rng <- sapply(data_base_final_df[covs], range, na.rm = TRUE)
+outside <- sapply(covs, function(v)
+  mean(grid_africa[[v]] < rng[1, v] | grid_africa[[v]] > rng[2, v], na.rm = TRUE))
+round(100 * outside, 1)       # % of grid cells (any year) outside the sampled range
+```
+1 - sites cover only part of the environmental space we want to predict. 
+A large proportion (90.1%) of population count falls outside the sampled range 
+the same for tees cover (48%). The sites lean toward wet, green, warm, more populated 
+places, while a large part of the grid is dry, sparsely vegetated, or empty land.
+
+2 - Geographic coverage is poor too. The median grid cell is more than 1,100 km 
+from the nearest site, and 10% are more than 2,200 km away. Most predictions there 
+come from the covariates, not from nearby data.
+
+3 - Predictions in those areas are extrapolation, not estimation. Whatever 
+functional form the model uses (linear, smooth, or tree-based) will extend the 
+trend beyond the data. The result can look confident and be wrong, and the model's 
+own uncertainty usually understates this.
+
+
+```{r}
+# Histograms of each covariate (training sites)
+data_base_final_df |>
+  select(all_of(covs)) |>
+  pivot_longer(everything(), names_to = "variable", values_to = "value") |>
+  ggplot(aes(value)) +
+  geom_histogram(bins = 40) +
+  facet_wrap(~ variable, scales = "free") +
+  theme_minimal()
+
+# Skewness and share of zeros
+skew <- function(x) { x <- x[!is.na(x)]; mean((x - mean(x))^3) / sd(x)^3 }
+data.frame(
+  variable = covs,
+  skewness = sapply(data_base_final_df[covs], skew),
+  pct_zero = sapply(data_base_final_df[covs], function(x) 100 * mean(x == 0, na.rm = TRUE)),
+  pct_na   = sapply(data_base_final_df[covs], function(x) 100 * mean(is.na(x)))
+) |> arrange(desc(abs(skewness)))
+
+```
+Variable with skewness above about 2, such as cropland, population count, water, wetland and built
+need a transformation.
+
+
+```{r}
+transform_cov <- function(df) {
+  df |> mutate(
+    log_pop       = log(pop + 1),
+    log_water     = log(water + 4e-6),      # only if heavily skewed; check the histogram
+    log_built     = log(built + 5e-6),
+    log_wetland   = log(wetland + 1e-6),
+    log_cropland  = log(cropland + 8e-8))}
+
+data_base_final_1  <- transform_cov(data_base_final_df)
+data_base_final_2  <- transform_cov(data_base_final)
+grid_africa_1      <- transform_cov(grid_africa)
+
+# Check the effect
+data_base_final_1 |> select(pop, log_pop) |> pivot_longer(everything()) |>
+  ggplot(aes(value)) + geom_histogram(bins = 10) +
+  facet_wrap(~ name, scales = "free") + theme_minimal() 
+
+data_base_final_1 |> select(cropland, log_cropland) |> pivot_longer(everything()) |>
+  ggplot(aes(value)) + geom_histogram(bins = 10) +
+  facet_wrap(~ name, scales = "free") + theme_minimal() 
+```
+
+
+```{r}
+covs_model <- c("ndvi", "rain", "temp", "log_pop", "elev", "log_wetland", "itn", "dist_to_city",
+                "trees", "log_cropland", "log_water", "log_built", "dist_to_water")  # candidates
+
+# Correlation matrix
+cm <- cor(data_base_final_1[covs_model], use = "pairwise.complete.obs")
+corrplot(cm, method = "color", type = "upper", addCoef.col = "black",
+         number.cex = 0.6, tl.cex = 0.8)
+
+# Pairs with |r| > 0.7
+which(abs(cm) > 0.7 & upper.tri(cm), arr.ind = TRUE) |>
+  as.data.frame() |>
+  mutate(var1 = rownames(cm)[row], var2 = colnames(cm)[col],
+         r = round(cm[cbind(row, col)], 2)) |>
+  select(var1, var2, r)
+
+# VIF from a binomial GLM (a non-spatial baseline)
+d <- data_base_final_1 |> select(positive, Tested, all_of(covs_model)) |> na.omit()
+form <- as.formula(paste("cbind(positive, Tested - positive) ~",
+                         paste(covs_model, collapse = " + ")))
+m0 <- glm(form, data = d, family = binomial)
+vif(m0)
+
+# after selection of covariates
+
+covs_model_select <- c("rain", "temp", "itn", "dist_to_city", "dist_to_water", "ndvi")  # candidates
+
+# Correlation matrix
+cm <- cor(data_base_final_1[covs_model_select], use = "pairwise.complete.obs")
+corrplot(cm, method = "color", type = "upper", addCoef.col = "black",
+         number.cex = 0.6, tl.cex = 0.8)
+
+# VIF from a binomial GLM (a non-spatial baseline)
+d <- data_base_final_1 |> select(positive, Tested, all_of(covs_model_select)) |> na.omit()
+form <- as.formula(paste("cbind(positive, Tested - positive) ~",
+                         paste(covs_model_select, collapse = " + ")))
+m0 <- glm(form, data = d, family = binomial)
+vif(m0)
+
+
+```
+
+
+```{r}
+emp_logit <- function(df, var, bins = 12) {
+  df |>
+    filter(!is.na(.data[[var]])) |>
+    mutate(bin = ntile(.data[[var]], bins)) |>
+    group_by(bin) |>
+    summarise(x = mean(.data[[var]]),
+              pos = sum(positive), n = sum(Tested), .groups = "drop") |>
+    mutate(elogit = log((pos + 0.5) / (n - pos + 0.5)),
+           variable = var)
+}
+
+el <- bind_rows(lapply(covs_model_select, function(v) emp_logit(data_base_final_1, v)))
+
+ggplot(el, aes(x, elogit)) +
+  geom_point() +
+  geom_smooth(method = "loess", se = FALSE, colour = "red", linewidth = 0.6) +
+  geom_smooth(method = "lm", se = FALSE, colour = "blue", linetype = 2, linewidth = 0.6) +
+  facet_wrap(~ variable, scales = "free_x") +
+  labs(y = "Empirical logit of prevalence") +
+  theme_minimal()
+```
+
+```{r}
+# Mean and SD from the training sites only
+
+scaling_stats <- list()
+
+for (var in covs_model_select) {
+  # Calculate mean and standard deviation from the 36 observed points
+  mean_val <- mean(data_base_final_2[[var]], na.rm = TRUE)
+  sd_val   <- sd(data_base_final_2[[var]], na.rm = TRUE)
+  
+  # Store them for later use on the grid
+  scaling_stats[[var]] <- c(mean = mean_val, sd = sd_val)
+  
+  # Apply the scaling to the observed data
+  data_base_final_2[[var]] <- (data_base_final_2[[var]] - mean_val) / sd_val
+  }
+
+for (var in covs_model_select) {
+  mean_val <- scaling_stats[[var]]["mean"]
+  sd_val   <- scaling_stats[[var]]["sd"]
+  
+  grid_africa_1[[var]] <- (grid_africa_1[[var]] - mean_val) / sd_val
+  }
+```
+
+
+```{r}
+bind_rows(
+  grid_africa_1 |> st_drop_geometry() |> slice_sample(n = 1000000) |>
+    select(all_of(covs_model_select)) |> mutate(source = "Grid"),
+  data_base_final_2 |> st_drop_geometry() |> select(all_of(covs_model_select)) |> mutate(source = "Sites")
+) |>
+  pivot_longer(-source, names_to = "variable", values_to = "value") |>
+  ggplot(aes(value, colour = source, fill = source)) +
+  geom_density(alpha = 0.3) +
+  facet_wrap(~ variable, scales = "free") +
+  theme_minimal()
+```
+
+
+```{r}
+# Site ID and coordinates in km (equal-area projection)
+laea <- "+proj=laea +lat_0=2 +lon_0=17 +datum=WGS84 +units=km"
+
+data_base_final_3 <- data_base_final_2 |>
+  mutate(site_id = as.integer(factor(paste(lon, lat))))
+
+xy <- data_base_final_3 |>
+  st_transform(laea) |> st_coordinates()
+data_base_final_3$x_km <- xy[, 1]
+data_base_final_3$y_km <- xy[, 2]
+
+d <- data_base_final_3 |> filter(if_all(all_of(covs_model_select), ~ !is.na(.)))
+
+
+form <- as.formula(paste("cbind(positive, Tested - positive) ~",
+                         paste(covs_model_select, collapse = " + ")))
+
+m_glm <- glm(form, data = d, family = binomial)
+summary(m_glm)
+# AIC: 3312
+
+# Odds ratios per 1 SD of each covariate, with 95% CI
+round(exp(cbind(OR = coef(m_glm), confint.default(m_glm))), 2)
+
+# Overdispersion: should be close to 1 for a binomial model
+sum(residuals(m_glm, "pearson")^2) / df.residual(m_glm)
+```
+
+
+```{r}
+d$res <- residuals(m_glm, "pearson")
+
+res_site <- d |>
+  st_drop_geometry() |> 
+  group_by(site_id) |>
+  summarise(x_km = first(x_km), y_km = first(y_km),
+            res = mean(res), n = n(), .groups = "drop")
+
+
+coordinates(res_site) <- ~ x_km + y_km     # converts to sp, used by gstat
+max_d  <- max(dist(coordinates(res_site)))
+cutoff <- max_d / 3
+vg <- variogram(res ~ 1, res_site, cutoff = cutoff, width = cutoff / 12)
+
+# Envelope under "no spatial structure": shuffle the residuals across sites
+set.seed(1)
+perm <- replicate(99, {
+  tmp <- res_site
+  tmp$res <- sample(tmp$res)
+  variogram(res ~ 1, tmp, cutoff = cutoff, width = cutoff / 12)$gamma
+})
+env <- data.frame(dist = vg$dist,
+                  lo = apply(perm, 1, quantile, 0.025, na.rm = TRUE),
+                  hi = apply(perm, 1, quantile, 0.975, na.rm = TRUE))
+
+ggplot() +
+  geom_ribbon(data = env, aes(dist, ymin = lo, ymax = hi), alpha = 0.3) +
+  geom_point(data = vg, aes(dist, gamma)) +
+  geom_line(data = vg, aes(dist, gamma)) +
+  labs(x = "Distance (km)", y = "Semivariance")
+```
+
+```{r}
+library(DHARMa)
+d_df <- sf::st_drop_geometry(d)
+
+m_bb <- glmmTMB(form, data = d_df, family = betabinomial(link = "logit"))
+summary(m_bb)
+
+sim_res <- simulateResiduals(
+  fittedModel = m_bb,
+  n = 1000
+)
+
+testDispersion(sim_res)
+
+
+
+d$res <- residuals(m_bb, "pearson")
+
+res_site <- d |>
+  st_drop_geometry() |> 
+  group_by(site_id) |>
+  summarise(x_km = first(x_km), y_km = first(y_km),
+            res = mean(res), n = n(), .groups = "drop")
+
+
+fit <- fit.variogram(vg, vgm(psill = var(res_site$res), model = "Exp",
+                             range = cutoff / 2, nugget = 0.1 * var(res_site$res)))
+fit
+```
+
+
+```{r}
+rs <- st_as_sf(as.data.frame(res_site), coords = c("x_km", "y_km"))
+nb  <- knn2nb(knearneigh(st_coordinates(rs), k = 4))
+
+xy <- st_coordinates(rs)
+d1 <- max(unlist(nbdists(knn2nb(knearneigh(xy, k = 1)), xy)))   # smallest distance that gives every site a neighbour
+nb <- dnearneigh(xy, 0, d1)
+n.comp.nb(nb)$nc       # number of sub-graphs
+
+lw  <- nb2listw(nb, style = "W")
+
+moran.mc(rs$res, lw, nsim = 999)          # permutation test
+
+# Correlogram by distance class
+cg <- sp.correlogram(nb, rs$res, order = 2, method = "I", style = "W", zero.policy = TRUE)
+plot(cg)
+```
+
+
+```{r}
+design <- d |> distinct(site_id, year) |> mutate(obs = 1)
+
+ggplot(design, aes(year, factor(site_id))) +
+  geom_tile() +
+  scale_x_continuous(breaks = 2016:2023) +
+  labs(y = "Site") + theme(axis.text.y = element_blank())
+
+table(table(design$site_id))        # number of sites by number of years measured
+
+
+m_year <- update(m_bb, . ~ . + factor(year))
+
+# betabinomial because of overdispersion
+anova(update(m_bb, family = betabinomial),
+      update(m_year, family = betabinomial))
+
+# Residuals by year (model without year)
+ggplot(d, aes(factor(year), res)) +
+  geom_boxplot() + geom_hline(yintercept = 0, linetype = 2) +
+  labs(x = "Year", y = "Pearson residual")
+```
+
+
+```{r}
+d_df$year_f <- factor(d_df$year)
+
+m_bb_re <- glmmTMB(
+  cbind(positive, Tested - positive) ~ rain + temp + log_pop + log_cropland +
+    log_water + dist_to_water + (1 | year_f),
+  family = betabinomial(link = "logit"),
+  data = d_df
+)
+
+summary(m_bb_re)
+
+m_bb_re2 <- update(m_bb_re, . ~ . + (1 | country))
+AIC(m_bb, m_bb_re, m_bb_re2)
+
+m_bb_c  <- update(m_bb_re, . ~ . - (1 | year_f) + (1 | country))
+m_bb_yc <- update(m_bb_re, . ~ . + (1 | country))
+AIC(m_bb_re, m_bb_c, m_bb_yc)
+
+m_bb_re$fit$convergence      # 0 = converged
+VarCorr(m_bb_re)             # variance of the year effect; near 0 means year adds nothing
+sigma(m_bb_re)               # beta-binomial dispersion parameter
+```
+
+Prevalence varied between survey years and countries after adjustment for 
+environmental covariates (likelihood-ratio test for year: X^2 = 34.8, df = 7, 
+p < 0.001; delta(AIC) = −20.8). Because 79 of 83 sites were surveyed only once, year 
+and country effects cannot be separated from differences among surveys and 
+locations, so we do not interpret them as temporal trends or causal country effects. 
+We therefore included year and country as random intercepts, which absorb between-survey 
+heterogeneity with a single variance parameter each, shrink estimates for sparsely sampled 
+years and countries, and propagate this uncertainty to the predictions. A model with both
+random intercepts was preferred over country only (AIC 649.3 vs 660.3) or year only (682.6).
+
+
+```{r}
+d$res_re <- residuals(m_bb_yc, type = "pearson")
+
+lagdat <- d |>
+  arrange(site_id, year) |>
+  group_by(site_id) |>
+  mutate(res_prev = lag(res_re), gap = year - lag(year)) |>
+  ungroup() |>
+  filter(gap == 1)
+
+nrow(lagdat)
+cor(lagdat$res_re, lagdat$res_prev, use = "complete.obs")
+```
+
+
+```{r}
+laea <- "+proj=laea +lat_0=2 +lon_0=17 +datum=WGS84 +units=km"
+
+d <- data_base_final_2 |>
+  filter(if_all(all_of(covs_model_select), ~ !is.na(.))) |> 
+  filter(year != 2015)
+d <- d %>% st_transform(3857)
+
+d$site_id <- interaction(
+  d$lon,
+  d$lat,
+  drop = TRUE
+)
+
+d$country <- factor(d$country)
+
+# Categorical year for Model 7
+d$year_factor <- factor(d$year)
+
+# Consecutive year index for Model 8
+d$year_id <- match(d$year, 2016:2023)
+
+# Numeric country index for a possible random effect
+d$country_id <- as.integer(d$country)
+
+# Set reference categories
+d$country <- relevel(factor(d$country), ref = "Benin")
+
+d$year_factor <- relevel(
+  factor(d$year_factor),
+  ref = "2016"
+)
+
+d_sp     <- as(d, "Spatial")
+africa_3857 <- shp_countries |> st_transform(3857)
+africa_sp <- as(africa_3857, "Spatial")
+
+coords_Africa <- coordinates(d_sp)
+
+
+mesh_Africa <- fmesher::fm_mesh_2d_inla(
+  loc      = coords_Africa,
+  boundary = fmesher::fm_as_segm(africa_sp),
+  max.edge = c(100e3, 1000e3),   
+  cutoff   = 100e3,
+  offset   = c(100e3, 1000e3))
+
+# Extract triangle vertex indices
+tri <- mesh_Africa$graph$tv
+
+
+# Build edges from triangles
+edges_list <- list()
+
+for (i in 1:nrow(tri)) {
+  idx <- tri[i, ]
+  # Each triangle has 3 edges
+  edges_list[[length(edges_list) + 1]] <- st_linestring(mesh_Africa$loc[idx[c(1,2)], 1:2])
+  edges_list[[length(edges_list) + 1]] <- st_linestring(mesh_Africa$loc[idx[c(2,3)], 1:2])
+  edges_list[[length(edges_list) + 1]] <- st_linestring(mesh_Africa$loc[idx[c(3,1)], 1:2])}
+
+mesh_edges_sf <- st_as_sf(st_sfc(edges_list, crs = 3857))
+
+coords_df_Africa <- as.data.frame(coords_Africa)
+colnames(coords_df_Africa) <- c("X", "Y")
+
+shp_countries_c <- shp_countries |> 
+  st_make_valid() |> 
+  group_by(country) |> 
+  summarise(geometry = st_union(geometry))
+
+ggplot() +
+  geom_sf(data = mesh_edges_sf, fill = NA, color = "grey60", size = 0.3) +
+  geom_sf(data = shp_countries_c, fill = NA, color = "black", size = 0.8) +
+  geom_point(data = coords_df_Africa, aes(X, Y), color = "red", size = 1.5) +
+  theme_minimal() +
+  ggtitle("Mesh for Africa with Boundary")
+```
+
+
+```{r}
+range0 <- 1000     # km: prior statement P(range < range0) = 0.5
+sigma0 <- 1.5       # P(sigma > sigma0) = 0.01 (logit scale)
+
+spde <- inla.spde2.pcmatern(
+  mesh        = mesh_Africa,
+  alpha       = 2,
+  prior.range = c(range0, 0.5),
+  prior.sigma = c(sigma0, 0.01)
+)
+
+control_fixed <- list(mean = 0, prec = 1,                 # N(0, 1) on standardised covariates
+                      mean.intercept = qlogis(0.03), prec.intercept = 0.5)
+
+hyper_year <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+
+effects_est <- data.frame(
+  d[, covs_model_select],
+  country     = d$country,
+  country_id  = d$country_id,
+  year_factor = d$year_factor,
+  year_id     = d$year_id)
+
+A_est <- inla.spde.make.A(
+  mesh_Africa,
+  loc = coords_Africa)
+
+s_index <- inla.spde.make.index(
+  name   = "spatial",
+  n.spde = spde$n.spde)
+
+stk_nonspatial <- inla.stack(
+  tag = "est",
+  data = list(
+    y = d$positive,
+    Ntrials = d$Tested
+  ),
+  A = list(1),
+  effects = list(effects_est)
+)
+
+stk_spatial <- inla.stack(
+  tag = "est",
+  data = list(
+    y = d$positive,
+    Ntrials = d$Tested
+  ),
+  A = list(A_est, 1),
+  effects = list(
+    s_index,
+    effects_est
+  )
+)
+
+control_compute <- list(
+  cpo = TRUE,
+  config = TRUE
+)
+
+```
+
+# Model selection
+
+```{r}
+# # Create country dummy variables (Benin is excluded)
+# country_matrix <- model.matrix(~ country, data = d)[, -1, drop = FALSE]
+# 
+# # Create year dummy variables (2016 is excluded)
+# year_matrix <- model.matrix(~ year_factor, data = d)[, -1, drop = FALSE]
+# 
+# # Add dummy variables to the dataset
+# d <- cbind(
+#   d,
+#   as.data.frame(country_matrix),
+#   as.data.frame(year_matrix))
+# 
+# # Store their names
+# country_terms <- colnames(country_matrix)
+# year_terms <- colnames(year_matrix)
+
+# Environmental covariates
+env_terms <- paste(covs_model_select, collapse = " + ")
+
+# M0: Environmental effects only
+formula_M0 <- as.formula(
+  paste("y ~ 1 +", env_terms)
+)
+
+# M1: Environmental + country fixed effect
+formula_M1 <- as.formula(
+  paste("y ~ 1 +", env_terms, "+ country")
+)
+
+# M2: Environmental + categorical year
+formula_M2 <- as.formula(
+  paste("y ~ 1 +", env_terms, "+ year_factor")
+)
+
+# M3: Environmental + country fixed + categorical year
+formula_M3 <- as.formula(
+  paste("y ~  1 +", env_terms, "+ country + year_factor")
+)
+
+# M4: Environmental + SPDE
+formula_M4 <- as.formula(
+  paste("y ~ 1 +", env_terms, "+ f(spatial, model = spde)")
+)
+
+# M5: Environmental + country fixed + SPDE
+formula_M5 <- as.formula(
+  paste("y ~ 1 +", env_terms,
+        "+ country + f(spatial, model = spde)")
+)
+
+# M6: Environmental + categorical year + SPDE
+formula_M6 <- as.formula(
+  paste("y ~ 1 +", env_terms,
+        "+ year_factor + f(spatial, model = spde)")
+)
+
+# M7: Environmental + country fixed + categorical year + SPDE
+formula_M7 <- as.formula(
+  paste("y ~ 1 +", env_terms,
+        "+ country + year_factor + f(spatial, model = spde)")
+)
+
+# M8: Environmental + country fixed + RW1 year + SPDE
+formula_M8 <- as.formula(
+  paste("y ~ 1 +", env_terms,
+        "+ country + f(year_id, model = 'rw1', hyper = hyper_year)",
+        "+ f(spatial, model = spde)")
+)
+
+# M9: Environmental + country random effect
+formula_M9 <- as.formula(
+  paste("y ~ 1 +", env_terms,
+        "+ f(country_id, model = 'iid')")
+)
+
+# M10: Environmental + country random + categorical year
+formula_M10 <- as.formula(
+  paste("y ~ 1 +", env_terms,
+        "+ f(country_id, model = 'iid') + year_factor")
+)
+
+# M11: Environmental + country random + SPDE
+formula_M11 <- as.formula(
+  paste("y ~ 1 +", env_terms,
+        "+ f(country_id, model = 'iid')",
+        "+ f(spatial, model = spde)")
+)
+
+# M12: Environmental + country random + categorical year + SPDE
+formula_M12 <- as.formula(
+  paste("y ~ 1 +", env_terms,
+        "+ f(country_id, model = 'iid')",
+        "+ year_factor + f(spatial, model = spde)")
+)
+
+# M13: Environmental + country random + RW1 year + SPDE
+formula_M13 <- as.formula(
+  paste("y ~ 1 +", env_terms,
+        "+ f(country_id, model = 'iid')",
+        "+ f(year_id, model = 'rw1', hyper = hyper_year)",
+        "+ f(spatial, model = spde)")
+)
+
+
+model_formulas <- list(
+  M0  = formula_M0,
+  M1  = formula_M1,
+  M2  = formula_M2,
+  M3  = formula_M3,
+  M4  = formula_M4,
+  M5  = formula_M5,
+  M6  = formula_M6,
+  M7  = formula_M7,
+  M8  = formula_M8,
+  M9  = formula_M9,
+  M10 = formula_M10,
+  M11 = formula_M11,
+  M12 = formula_M12,
+  M13 = formula_M13)
+```
+
+```{r}
+fit_one_model <- function(model_name, formula) {
+
+  message("Fitting ", model_name, "...")
+
+  # Determine whether the model includes an SPDE field
+  uses_spatial <- grepl(
+    "f\\(spatial",
+    paste(deparse(formula), collapse = "")
+  )
+
+  # Select the appropriate stack
+  stk <- if (uses_spatial) {
+    stk_spatial
+  } else {
+    stk_nonspatial
+  }
+
+  # Fit model
+  fit <- tryCatch({
+
+    inla(
+      formula,
+      data = inla.stack.data(stk),
+      family = "betabinomial",
+      Ntrials = Ntrials,
+
+      control.fixed = control_fixed,
+
+      control.predictor = list(
+        A = inla.stack.A(stk),
+        compute = TRUE
+      ),
+
+      control.compute = control_compute,
+
+      verbose = FALSE
+    )
+
+  }, error = function(e) {
+    return(structure(
+      list(error = conditionMessage(e)),
+      class = "model_error"
+    ))
+  })
+
+  # Handle fitting errors
+  if (inherits(fit, "model_error")) {
+
+    return(list(
+      model = model_name,
+      fit = NULL,
+      mean_log_CPO = NA_real_,
+      CPO_failures = NA_integer_,
+      CPO_valid = NA_integer_,
+      status = "Failed",
+      error = fit$error
+    ))
+  }
+
+  # Extract CPO values
+  cpo_values <- fit$cpo$cpo
+  cpo_failure <- fit$cpo$failure
+  se_mean <- function(x) { x <- x[is.finite(x)]; sd(x) / sqrt(length(x)) }
+
+
+  # Identify valid CPO values
+  valid <- is.finite(cpo_values) & cpo_values > 0
+
+  # Calculate mean log-CPO
+  mean_log_CPO <- if (any(valid)) {
+    mean(log(cpo_values[valid]))
+  } else {
+    NA_real_
+  }
+  
+  se_CPO <- if (any(valid)) {
+    se_mean(log(cpo_values[valid]))
+  } else {
+    NA_real_
+  }
+
+  # Count CPO failures
+  n_failures <- sum(cpo_failure != 0, na.rm = TRUE)
+
+  # Return results
+  list(
+    model = model_name,
+    fit = fit,
+    mean_log_CPO = mean_log_CPO,
+    se           = se_CPO,
+    CPO_failures = n_failures,
+    CPO_valid = sum(valid),
+    status = "Fitted",
+    error = NA_character_
+  )
+}
+
+model_results <- lapply(
+  names(model_formulas),
+  function(m) {
+    fit_one_model(
+      model_name = m,
+      formula = model_formulas[[m]]
+    )
+  }
+)
+
+names(model_results) <- names(model_formulas)
+
+model_comparison <- do.call(
+  rbind,
+  lapply(model_results, function(x) {
+
+    data.frame(
+      Model = x$model,
+      Mean_log_CPO = x$mean_log_CPO,
+      se           = x$se,
+      CPO_failures = x$CPO_failures,
+      CPO_valid = x$CPO_valid,
+      Status = x$status,
+      Error = x$error
+    )
+
+  })
+)
+
+# Sort by mean log-CPO
+model_comparison <- model_comparison[
+  order(model_comparison$Mean_log_CPO, decreasing = TRUE),
+]
+
+model_comparison$lower <- model_comparison$Mean_log_CPO - 1.96 * model_comparison$se
+model_comparison$upper <- model_comparison$Mean_log_CPO + 1.96 * model_comparison$se
+print(model_comparison)
+
+CPO_data <- model_comparison |> 
+  select(Model, Mean_log_CPO, lower, upper) |> 
+  rename(est    = Mean_log_CPO) |> 
+  mutate(metric = "LogCPO (mean)")
+
+print(CPO_data)
+
+```
+The mean log-CPO results show that M2 (environmental covariates + categorical year effect) 
+achieved the best predictive performance among the 14 candidate models, with a mean log-CPO 
+of −3.92 and no CPO failures. This suggests that accounting for temporal differences improved
+the model's predictive performance. However, adding country-level effects and/or a spatial 
+random field did not improve the mean log-CPO in this initial comparison. In particular, 
+models incorporating the SPDE spatial effect generally had lower mean log-CPO values than
+the best non-spatial models. Nevertheless, these results should be interpreted cautiously 
+because the CPO assessment is based on leave-one-observation-out prediction and does not 
+necessarily evaluate the model's ability to predict prevalence at entirely new geographical 
+locations.
+
+To further assess the predictive performance and spatial transferability of the 
+candidate models, the next step will be spatially grouped cross-validation. 
+In this approach, observations from the same geographical site will be kept together,
+and spatially separated groups of sites will be successively held out for validation.
+This will allow us to evaluate how well each model predicts P. malariae prevalence at 
+locations not used during model fitting and provide a more robust basis for comparing 
+and selecting the final model.
+
+
+```{r}
+set.seed(123)
+
+# Count unique sites per country
+country_sites <- d |>
+  sf::st_drop_geometry() |>
+  distinct(country, site_id) |>
+  count(country, name = "n_sites")
+
+# Countries eligible for spatial cross-validation
+eligible_countries <- country_sites |>
+  filter(n_sites >= 5) |>
+  pull(country)
+
+# One row per unique site, retaining projected coordinates
+site_coords <- data.frame(
+  site_id = d$site_id,
+  country = d$country,
+  x = coords_Africa[, 1],
+  y = coords_Africa[, 2]
+) |>
+  distinct(site_id, .keep_all = TRUE)
+
+# Initialize fold assignments
+site_coords$fold <- NA_integer_
+
+# Assign five spatial clusters separately within each country
+set.seed(123)
+
+for (cty in eligible_countries) {
+
+  idx <- which(site_coords$country == cty)
+
+  # Use at most 5 clusters, leaving at least one
+  # additional site beyond the number of clusters
+  n_clusters <- min(5, length(idx) - 1)
+
+  spatial_clusters <- kmeans(
+    site_coords[idx, c("x", "y")],
+    centers = n_clusters,
+    nstart = 100
+  )
+
+  site_coords$fold[idx] <- spatial_clusters$cluster
+}
+
+# Transfer fold assignments to the original data
+d$fold <- site_coords$fold[
+  match(d$site_id, site_coords$site_id)
+]
+```
+
+
+```{r}
+
+fit_predict_fold <- function(model_name, fold_id) {
+
+  # Identify training and validation observations
+  test_idx <- which(d$fold == fold_id)
+
+  train_idx <- which(
+    is.na(d$fold) | d$fold != fold_id
+  )
+
+  # Arrange training observations first, validation observations second
+  all_idx <- c(train_idx, test_idx)
+
+  n_train <- length(train_idx)
+  n_test  <- length(test_idx)
+
+  # Prepare covariates and other model effects
+  effects_cv <- data.frame(
+    intercept   = 1,
+    d[all_idx, covs_model_select],
+    country     = d$country[all_idx],
+    country_id  = d$country_id[all_idx],
+    year_factor = d$year_factor[all_idx],
+    year_id     = d$year_id[all_idx]
+  )
+
+  # Response: observed values for training, NA for validation
+  y_cv <- c(
+    d$positive[train_idx],
+    rep(NA, n_test)
+  )
+
+  # Number tested is available for both training and validation
+  Ntrials_cv <- d$Tested[all_idx]
+
+  # Determine whether the model contains a spatial effect
+  has_spatial <- grepl(
+    "spatial",
+    paste(deparse(model_formulas[[model_name]]), collapse = "")
+  )
+
+  # Construct the appropriate INLA stack
+  if (has_spatial) {
+
+    coords_cv <- coords_Africa[all_idx, , drop = FALSE]
+
+    A_cv <- inla.spde.make.A(
+      mesh_Africa,
+      loc = coords_cv
+    )
+
+    s_index <- inla.spde.make.index(
+      name = "spatial",
+      n.spde = spde$n.spde
+    )
+
+    stk_cv <- inla.stack(
+      tag = "cv",
+      data = list(
+        y = y_cv,
+        Ntrials = Ntrials_cv
+      ),
+      A = list(A_cv, 1),
+      effects = list(s_index, effects_cv)
+    )
+
+  } else {
+
+    stk_cv <- inla.stack(
+      tag = "cv",
+      data = list(
+        y = y_cv,
+        Ntrials = Ntrials_cv
+      ),
+      A = list(1),
+      effects = list(effects_cv)
+    )
+  }
+
+  # Fit the model
+  fit <- inla(
+    model_formulas[[model_name]],
+    data = inla.stack.data(stk_cv),
+    family = "betabinomial",
+    Ntrials = Ntrials_cv,
+    control.fixed = control_fixed,
+    control.predictor = list(
+      A = inla.stack.A(stk_cv),
+      compute = TRUE,
+      link = 1
+    ),
+    control.compute = list(
+      config = TRUE
+    ),
+    verbose = FALSE
+  )
+
+  # Extract posterior mean predictions for validation observations
+  pred_idx <- n_train + seq_len(n_test)
+
+  fitted_summary <- fit$summary.fitted.values[pred_idx, ]
+
+  predictions <- fitted_summary$mean
+  lower_bound <- fitted_summary$`0.025quant`
+  upper_bound <- fitted_summary$`0.975quant`
+
+  # Return observed and predicted prevalence with 95% credible intervals
+  data.frame(
+    model       = model_name,
+    fold        = fold_id,
+    site_id     = d$site_id[test_idx],
+    country     = d$country[test_idx],
+    year        = d$year[test_idx],
+    tested      = d$Tested[test_idx],
+    positive    = d$positive[test_idx],
+    observed    = d$positive[test_idx] / d$Tested[test_idx],
+    predicted   = predictions,
+    lower       = lower_bound,
+    upper       = upper_bound
+  )
+}
+
+# Candidate models
+model_names <- names(model_formulas)
+
+# Five validation folds
+fold_ids <- 1:5
+
+# Store predictions
+cv_predictions <- list()
+
+# Run spatial cross-validation
+for (m in model_names) {
+
+  for (f in fold_ids) {
+
+    message("Fitting ", m, " - Fold ", f)
+
+    result <- fit_predict_fold(
+      model_name = m,
+      fold_id = f
+    )
+
+    cv_predictions[[paste(m, f, sep = "_")]] <- result
+  }
+}
+
+# Combine all out-of-fold predictions
+cv_predictions <- bind_rows(cv_predictions)
+
+# Number of predictions per model
+cv_predictions |>
+  count(model, name = "n_predictions")
+
+# Number of predictions per model and fold
+cv_predictions |>
+  count(model, fold, name = "n_predictions")
+
+# Check for missing predictions
+sum(is.na(cv_predictions$predicted))
+
+# Check prediction range
+range(cv_predictions$predicted, na.rm = TRUE)
+
+# Bootstrap confidence intervals
+set.seed(123)
+
+B <- 1000
+
+model_performance <- cv_predictions |>
+  group_by(model) |>
+  group_modify(~ {
+
+    dat <- .x
+    n <- nrow(dat)
+
+    # Point estimates
+    rmse <- sqrt(mean((dat$observed - dat$predicted)^2))
+    mae  <- mean(abs(dat$observed - dat$predicted))
+
+    # Bootstrap
+    boot <- replicate(B, {
+
+      idx <- sample(seq_len(n), size = n, replace = TRUE)
+
+      obs  <- dat$observed[idx]
+      pred <- dat$predicted[idx]
+
+      c(
+        RMSE = sqrt(mean((obs - pred)^2)),
+        MAE  = mean(abs(obs - pred))
+      )
+    })
+
+    # Results
+    tibble(
+      RMSE = rmse,
+      RMSE_lower = quantile(boot["RMSE", ], 0.025),
+      RMSE_upper = quantile(boot["RMSE", ], 0.975),
+
+      MAE = mae,
+      MAE_lower = quantile(boot["MAE", ], 0.025),
+      MAE_upper = quantile(boot["MAE", ], 0.975),
+
+      n_predictions = n
+    )
+  }) |>
+  ungroup() |>
+  arrange(RMSE)
+
+print(model_performance)
+
+
+model_performance_long <- bind_rows(
+  model_performance |>
+    transmute(
+      Model = model,
+      metric = "RMSE",
+      est = RMSE,
+      lower = RMSE_lower,
+      upper = RMSE_upper
+    ),
+
+  model_performance |>
+    transmute(
+      Model = model,
+      metric = "MAE",
+      est = MAE,
+      lower = MAE_lower,
+      upper = MAE_upper
+    )
+) |>
+  arrange(Model, metric)
+
+
+final_select_data <- CPO_data |> 
+  bind_rows(model_performance_long)
+
+
+higher_better <- c("LogCPO (mean)")
+
+# Identify best model in each metric
+result_final2 <- final_select_data %>%
+  group_by(metric) %>%
+  mutate(Best = if(metric[1] %in% higher_better) {
+    est == max(est, na.rm = TRUE)
+    } else {
+      est == min(est, na.rm = TRUE)
+    }) %>%
+  arrange(est, .by_group = TRUE) %>%
+  mutate(Model_ordered = factor(Model, levels = Model)) %>%
+  ungroup()
+
+Model_selec <- ggplot(result_final2, aes(x = est, y = Model_ordered, colour = Best)) +
+  geom_errorbarh(aes(xmin = lower, xmax = upper),
+    height = 0.2,
+    linewidth = 0.8) +
+  geom_point(size = 3) +
+  facet_wrap(~ metric, scales = "free_x") +
+  labs(title = "Model Comparison Forest Plot",
+    x = NULL, y = NULL) +
+  theme_bw(base_size = 20) +
+  theme(strip.text = element_text(face = "bold"),
+    panel.grid.minor = element_blank(),
+    panel.spacing = unit(3, "lines"))
+
+ggsave("Outputs/Africa_spatiotemporal_output/Model_selection_criterials.pdf",
+       plot = Model_selec, width = 10, height = 8, dpi = 300)
+
+```
+
+The 14 candidate models were designed to assess how different components contribute
+to explaining P. malariae prevalence. They all included the selected environmental 
+and intervention covariates, while varying in their treatment of country, year and 
+spatial effects. Country was represented either as a fixed effect or as a random 
+effect; temporal variation was represented either by categorical year effects or 
+a first-order random walk (RW1); and some models included a spatial random effect 
+through the SPDE approach. The comparison considered three criteria: mean log 
+conditional predictive ordinate (LogCPO), mean absolute error (MAE) and root mean 
+square error (RMSE). The results show that M2 achieved the best mean LogCPO, suggesting 
+the strongest predictive performance according to this criterion. However, M3 achieved 
+the lowest MAE and RMSE in the cross-validation assessment, indicating that its 
+predictions were, on average, closer to the observed prevalence values. We therefore 
+selected M3 as the final model, prioritising its performance in the spatial cross-validation 
+exercise while also considering its competitive CPO result. Importantly, the uncertainty
+intervals for the cross-validation metrics overlap across several models, so the results 
+should be interpreted as showing a relative advantage for M3 rather than conclusive evidence 
+that it outperforms every alternative. M3 includes environmental and intervention covariates, 
+country fixed effects and categorical year effects, but no spatial random effect.
+
+```{r}
+res_M3 <- inla(
+  formula_M3,
+  family = "betabinomial",
+  data = inla.stack.data(stk_nonspatial),
+  Ntrials = inla.stack.data(stk_nonspatial)$Ntrials,
+  control.predictor = list(A = inla.stack.A(stk_nonspatial), compute = TRUE),
+  control.fixed = control_fixed,
+  control.compute = list(
+    config = TRUE))
+
+effects_df <- res_M3$summary.fixed |>
+  as.data.frame() |>
+  rownames_to_column("variable") |>
+  transmute(
+    variable,
+    estimate = mean,
+    lower = `0.025quant`,
+    upper = `0.975quant`
+  ) |>
+  filter(variable != "(Intercept)") |>
+  mutate(
+    panel = case_when(
+      variable %in% c(
+        "rain", "temp", "itn",
+        "dist_to_city", "dist_to_water", "ndvi"
+      ) ~ "Environmental and intervention effects",
+
+      grepl("^year_factor", variable) ~ "Year effects",
+
+      grepl("^country", variable) ~ "Country effects"
+    ),
+
+    effect = case_when(
+      variable == "rain" ~ "Rainfall",
+      variable == "temp" ~ "Temperature",
+      variable == "itn" ~ "ITN usage",
+      variable == "dist_to_city" ~ "Distance to city",
+      variable == "dist_to_water" ~ "Distance to water",
+      variable == "ndvi" ~ "NDVI",
+
+      grepl("^year_factor", variable) ~
+        sub("^year_factor", "", variable),
+
+      grepl("^country", variable) ~
+        sub("^country", "", variable)
+    ),
+
+    panel = factor(
+      panel,
+      levels = c(
+        "Environmental and intervention effects",
+        "Year effects",
+        "Country effects"
+      )
+    )
+  )
+
+# Order effects within each panel according to their estimates
+effects_df <- effects_df |>
+  group_by(panel) |>
+  arrange(estimate, .by_group = TRUE) |>
+  mutate(
+    effect = factor(effect, levels = unique(effect))
+  ) |>
+  ungroup()
+
+# Forest plot
+Model_selec <- ggplot(
+  effects_df,
+  aes(x = estimate, y = effect)
+) +
+
+  # Reference line at zero
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed",
+    color = "red",
+    linewidth = 0.6
+  ) +
+
+  # 95% credible intervals
+  geom_errorbarh(
+    aes(xmin = lower,
+      xmax = upper),
+    height = 0.2,
+    linewidth = 0.3
+  ) +
+
+  # Posterior mean estimates
+  geom_point(
+    size = 2.5
+  ) +
+
+  # Separate panels
+  facet_wrap(
+    ~ panel,
+    scales = "free",
+    nrow = 1
+  ) +
+
+  labs(
+    x = "Posterior mean coefficient (log-odds scale)",
+    y = NULL
+  ) +
+
+  theme_bw() +
+
+  theme(
+    strip.background = element_rect(fill = "grey95"),
+    strip.text = element_text(face = "bold", size = 10),
+    axis.text.y = element_text(size = 9, color = "black"),
+    axis.text.x = element_text(size = 9, color = "black"),
+    axis.title.x = element_text(size = 11),
+    panel.spacing.x = unit(2, "lines"),
+    panel.grid.minor = element_blank(),
+    panel.grid.major.y = element_blank(),
+    panel.grid.major.x = element_line(
+      color = "grey90",
+      linewidth = 0.4
+    )
+  )
+
+ggsave("Outputs/Africa_spatiotemporal_output/Model_effect_viz.png",
+       plot = Model_selec, width = 10, height = 8, dpi = 300)
+
+```
+
+The forest plot presents the posterior mean coefficients and their 95% credible 
+intervals for the environmental and intervention covariates, year effects and 
+country effects included in M3. Among the environmental and intervention variables,
+rainfall has a negative estimated association with P. malariae prevalence, while 
+temperature has a positive estimated association. The credible interval for rainfall
+lies just below zero, whereas that for temperature includes zero, meaning that the 
+evidence for a positive temperature association is less conclusive. ITN usage also 
+has a negative estimated coefficient, although its credible interval reaches slightly
+above zero. The intervals for distance to water, distance to city and NDVI include 
+zero, providing no clear evidence of an association with prevalence in this model. 
+Regarding temporal variation, 2020 is the only year whose estimated effect is clearly 
+negative relative to the reference year, 2016; the credible intervals for the other 
+years include zero. This suggests that the model identifies a reduction in prevalence 
+in 2020 relative to 2016, while the evidence for differences in the remaining years is 
+less clear. The country panel displays variation in estimated country effects, but these 
+coefficients should not yet be interpreted because of a model specification issue explained below.
+
+```{r}
+grid_df <- grid_africa_1 |>
+  filter(!year %in% c(2024, 2025)) |>
+  mutate(
+    country = case_when(country == "Congo - Kinshasa"~ "Democratic Republic of the Congo",
+                        country == "Congo - Brazzaville"~ "Republic of the Congo",
+                        TRUE ~ country),
+    country = factor(country, levels = levels(d$country)),
+    year_factor = factor(year, levels = levels(d$year_factor))
+  )
+
+
+n_tiles <- 1000       # more tiles than 50: after dropping years you still have ~10 million rows
+tile_id <- cut(seq_len(nrow(grid_df)), breaks = n_tiles, labels = FALSE)
+
+# dir.create("pred_tiles", showWarnings = FALSE)
+
+pred_mean <- numeric(nrow(grid_df))
+pred_sd   <- numeric(nrow(grid_df))
+pred_q025  <- numeric(nrow(grid_df))
+pred_q975  <- numeric(nrow(grid_df))
+
+for (tile in seq_len(n_tiles)) {
+  cat("Tile", tile, "of", n_tiles, "\n")
+
+  idx       <- which(tile_id == tile)
+  grid_tile <- grid_df[idx, ]
+
+
+  eff_pred <- data.frame(grid_tile[, covs_model_select],
+                         country     = grid_tile$country,
+                         year_factor = grid_tile$year_factor)
+
+  stk_pred <- inla.stack(
+    tag     = "pred",
+    data    = list(y = NA, Ntrials = 1),     # Ntrials is ignored because y is NA
+    A       = list(1),
+    effects = list(eff_pred)
+  )
+  
+  stk_full <- inla.stack(stk_nonspatial, stk_pred)
+
+  res_tile <- inla(
+    formula_M3,
+    family = "betabinomial",
+    data = inla.stack.data(stk_full),
+    Ntrials = inla.stack.data(stk_full)$Ntrials,
+    control.predictor = list(A = inla.stack.A(stk_full), compute = TRUE, link = 1),
+    control.fixed = control_fixed,
+    control.mode = list(theta = res_M3$mode$theta, restart = FALSE),
+    control.compute = list(config = TRUE)
+  )
+
+  pred_idx <- inla.stack.index(stk_full, "pred")$data
+
+  eta_mat <- inla.posterior.sample.eval(
+    function() APredictor[pred_idx],
+    inla.posterior.sample(500, res_tile)
+  )
+  prob_mat <- plogis(eta_mat)
+  
+  pred_mean[idx] <- rowMeans(prob_mat)
+  pred_sd[idx]   <- apply(prob_mat, 1, sd)
+  pred_q025[idx]  <- apply(prob_mat, 1, quantile, 0.025)
+  pred_q975[idx]  <- apply(prob_mat, 1, quantile, 0.975)
+
+  # out <- data.frame(
+  #   cell = grid_tile$cell, year = grid_tile$year,
+  #   pred_mean = rowMeans(prob_mat),
+  #   pred_sd   = apply(prob_mat, 1, sd),
+  #   pred_q025 = apply(prob_mat, 1, quantile, 0.025),
+  #   pred_q95  = apply(prob_mat, 1, quantile, 0.975)
+  # )
+  # saveRDS(out, sprintf("pred_tiles/tile_%03d.rds", tile))
+  # 
+  # rm(res_tile, eta_mat, prob_mat, out); 
+  gc()
+}
+
+
+fixed_names <- rownames(res_M3$summary.fixed)
+
+post <- inla.posterior.sample(
+  1000, res_M3,
+  selection = setNames(as.list(rep(1, length(fixed_names))), fixed_names)
+)
+beta <- sapply(post, function(s) s$latent[, 1])
+rownames(beta) <- sub(":1$", "", rownames(beta))
+beta <- beta[fixed_names, ]                       # make sure the order matches
+
+rhs <- reformulate(c(covs_model_select, "country", "year_factor"))
+
+grid_ok <- grid_df |>
+  filter(!is.na(country), !is.na(year_factor)) |>
+  filter(if_all(all_of(covs_model_select), ~ !is.na(.x)))
+
+for (tile in seq_len(n_tiles)) {
+  cat("Tile", tile, "of", n_tiles, "\n")
+  idx <- which(tile_id[match(seq_len(nrow(grid_ok)), seq_len(nrow(grid_ok)))] == tile)
+  mf  <- model.frame(rhs, grid_ok[idx, ], na.action = na.pass,
+                     xlev = list(country = levels(d$country),
+                                 year_factor = levels(d$year_factor)))
+  X <- model.matrix(rhs, mf)
+  stopifnot(identical(colnames(X), fixed_names))
+
+  prob <- plogis(X %*% beta)
+  pred_mean[idx]  <- rowMeans(prob)
+  pred_sd[idx]    <- apply(prob, 1, sd)
+  pred_q025[idx]  <- apply(prob, 1, quantile, 0.025)
+  pred_q975[idx]  <- apply(prob, 1, quantile, 0.975)
+}
+```
+
+
+```{r}
+`# pred <- data.table::rbindlist(lapply(list.files("pred_tiles", full.names = TRUE), readRDS))
+# 
+# grid_df <- grid_df |> 
+#   left_join(pred, by = c("year", "cell"))
+
+
+grid_df$pred_mean <- pred_mean
+grid_df$pred_sd   <- pred_sd
+grid_df$pred_q025  <- pred_q025
+grid_df$pred_q975  <- pred_q975
+
+
+# Reference data
+V <- st_drop_geometry(d)[, covs_model_select]
+
+# Prediction data
+P <- st_drop_geometry(grid_df)[, covs_model_select]
+
+mess_results <- modEvA::MESS(
+  V = V,
+  P = P,
+  verbosity = 0
+)
+
+grid_df$MESS <- mess_results$TOTAL
+grid_df$MoD  <- mess_results$MoD
+
+
+rng <- sapply(st_drop_geometry(d)[, covs_model_select], range, na.rm = TRUE)   # row 1 = min, row 2 = max
+rng
+
+# one TRUE/FALSE column per covariate (TRUE = outside the sampled range)
+for (v in covs_model_select) {
+  grid_df[[paste0("out_", v)]] <- grid_df[[v]] < rng[1, v] | grid_df[[v]] > rng[2, v]
+}
+
+out_cols <- paste0("out_", covs_model_select)
+grid_df$in_range <- !apply(st_drop_geometry(grid_df)[, out_cols], 1, any)
+
+
+grid_vect <- vect(grid_df)
+
+
+global_spatial_limit <- rast("data/Africa_data/spatial_limit_of_transmission/2010_Pf_Limits_Decompressed.geotiff")
+
+
+lim_a <- project(global_spatial_limit, "EPSG:3857", method = "near")
+global(lim_a, "max", na.rm = TRUE)
+
+shp_africa_3857 <- shp_africa |> st_transform(3857)
+lim_b <- crop(lim_a, vect(shp_africa_3857))
+global(lim_b, "max", na.rm = TRUE)
+
+lim_c <- terra::mask(lim_b, vect(shp_africa_3857))
+global(lim_c, "max", na.rm = TRUE)
+#limit_3857 <- crop(lim_c, vect(shp_africa_3857))
+
+################################################################################
+#        Rasterize the prediction grid for an easy visualization
+################################################################################
+
+
+
+
+
+# one point per cell (the limit does not depend on year)
+u <- grid_vect[!duplicated(grid_df$cell), ]
+lim_u <- data.frame(cell  = u$cell,
+                    limit = terra::extract(lim_c, u)[, 2])
+
+grid_df$limit <- NULL
+grid_df <- left_join(grid_df, lim_u, by = "cell")
+
+table(grid_df$limit, useNA = "ifany")          # check before overwriting the NAs
+grid_df$limit[is.na(grid_df$limit)] <- 0       # NA = outside the limit layer, treated as no transmission
+
+grid_sf <- grid_df |> 
+  select(cell,country, year,pop, pred_mean, pred_sd, pred_q025, pred_q975, limit, MESS, in_range)|>
+  mutate(
+    # Complete predictions within the transmission limit
+    pred_mean_all = if_else(
+      limit %in% c(1,2) , pred_mean, NA_real_
+    ),
+    pred_sd_all = if_else(
+      limit %in% c(1,2), pred_sd, NA_real_
+    ),
+    pred_q025_all = if_else(
+      limit %in% c(1,2), pred_q025, NA_real_
+    ),
+    pred_q975_all = if_else(
+      limit %in% c(1,2), pred_q975, NA_real_
+    ),
+
+    # Predictions within the environmental reference range
+    pred_mean_supported = if_else(
+      limit %in% c(1,2) & in_range == T, pred_mean, NA_real_
+    ),
+    pred_sd_supported = if_else(
+      limit %in% c(1,2) & in_range == T, pred_sd, NA_real_
+    ),
+    pred_q025_supported = if_else(
+      limit %in% c(1,2) & in_range == T, pred_q025, NA_real_
+    ),
+    pred_q975_supported = if_else(
+      limit %in% c(1,2) & in_range == T, pred_q975, NA_real_
+    ),
+    population_supported = if_else(
+      limit %in% c(1,2) & in_range == T, pop, NA_real_
+    ),
+    estimated_cases_supported       = if_else(limit %in% c(1,2) & in_range == T, pred_mean_supported * pop, NA_real_),
+    estimated_cases_lower_supported = if_else(limit %in% c(1,2) & in_range == T, pred_q025_supported * pop, NA_real_),
+    estimated_cases_upper_supported = if_else(limit %in% c(1,2) & in_range == T, pred_q975_supported * pop, NA_real_)
+  ) 
+
+country_trends <- grid_sf |>
+  st_drop_geometry() |>
+  filter(
+    limit %in% c(1, 2),
+    MESS >= 0,
+    !is.na(pop),
+    !is.na(pred_mean_supported),
+    !is.na(pred_q025_supported),
+    !is.na(pred_q975_supported)
+  ) |>
+  group_by(country, year) |>
+  summarise(
+    # Population coverage
+    population_supported = sum(pop),
+
+    # Population-weighted prevalence
+    prevalence_mean = weighted.mean(pred_mean_supported, pop),
+
+    prevalence_lower = weighted.mean(pred_q025_supported, pop),
+
+    prevalence_upper = weighted.mean(pred_q975_supported, pop),
+
+    # Estimated burden
+    estimated_cases       = sum(pred_mean_supported * pop),
+    estimated_cases_lower = sum(pred_q025_supported * pop),
+    estimated_cases_upper = sum(pred_q975_supported * pop),
+
+    .groups = "drop"
+  ) |>
+  mutate(
+    across(
+      c(prevalence_mean, prevalence_lower, prevalence_upper),
+      ~ .x * 100
+    )
+  ) |>
+  arrange(country, year)
+
+population_total <- grid_sf |>
+  st_drop_geometry() |>
+  filter(
+    limit %in% c(1, 2),
+    !is.na(pop)
+  ) |>
+  group_by(country, year) |>
+  summarise(
+    population_transmission = sum(pop),
+    .groups = "drop"
+  )
+
+
+country_trends <- country_trends |>
+  left_join(
+    population_total,
+    by = c("country", "year")
+  ) |>
+  mutate(
+    pct_population_supported =
+      100 * population_supported / population_transmission
+  )
+```
+
+
+```{r}
+Africa_prev_1 <- ggplot(
+  country_trends,
+  aes(x = year, y = prevalence_mean)
+) +
+  geom_ribbon(
+    aes(
+      ymin = prevalence_lower,
+      ymax = prevalence_upper
+    ),
+    fill = "steelblue",
+    alpha = 0.2
+  ) +
+  geom_line(
+    colour = "steelblue",
+    linewidth = 0.8
+  ) +
+  geom_point(
+    colour = "steelblue",
+    size = 2
+  ) +
+  facet_wrap(~ country, scales = "free_y") +
+  scale_x_continuous(
+    breaks = 2016:2023
+  ) +
+  labs(
+    x = "Year",
+    y = "Prevalence (%)",
+    title = expression(
+      "Temporal trends in " * italic("P. malariae") *
+        " prevalence"
+    ),
+    subtitle = paste(
+      "Population-weighted estimates in environmentally",
+      "supported transmission areas"
+    ),
+    caption = paste(
+      "Shaded bands represent population-weighted summaries",
+      "of cell-level 95% credible interval bounds."
+    )
+  ) +
+  theme_bw() +
+  theme(
+    strip.text = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    plot.title = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+ggsave("Outputs/Africa_spatiotemporal_output/africa_weighted_transmission_trend.pdf",
+       plot = Africa_prev_1, width = 10, height = 8, dpi = 300)
+
+Africa_prev_1 <- ggplot(
+  country_trends,
+  aes(x = year, y = estimated_cases, group = country)
+) +
+  geom_ribbon(
+    aes(
+      ymin = estimated_cases_lower,
+      ymax = estimated_cases_upper
+    ),
+    fill = "steelblue",
+    alpha = 0.2
+  )+
+  geom_line(linewidth = 0.8, colour = "firebrick") +
+  geom_point(size = 2, colour = "firebrick") +
+  facet_wrap(~ country, scales = "free_y") +
+  scale_x_continuous(breaks = 2016:2023) +
+  labs(
+    x = "Year",
+    y = "Estimated infected population",
+    title = expression(
+      "Temporal trends in " * italic("P. malariae") *
+        " burden"
+    ),
+    subtitle = "Environmentally supported transmission areas only"
+  ) +
+  theme_bw() +
+  theme(
+    strip.text = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    plot.title = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+ggsave("Outputs/Africa_spatiotemporal_output/africa_weighted_burden_transmission_trend.png",
+       plot = Africa_prev_1, width = 10, height = 8, dpi = 300)
+
+ggplot(
+  country_trends,
+  aes(x = year, y = population_supported, group = country)
+) +
+  geom_line(linewidth = 0.8, colour = "firebrick") +
+  geom_point(size = 2, colour = "firebrick") +
+  facet_wrap(~ country, scales = "free_y") +
+  scale_x_continuous(breaks = 2016:2023) +
+  labs(
+    x = "Year",
+    y = "population count",
+    title = expression(
+      "Temporal trends in population count"
+    ),
+    subtitle = "Environmentally supported transmission areas only"
+  ) +
+  theme_bw() +
+  theme(
+    strip.text = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    plot.title = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+burden_changes <- country_trends |>
+  arrange(country, year) |>
+  group_by(country) |>
+  mutate(
+    previous_burden = lag(estimated_cases),
+
+    pct_change = 100 * (
+      (estimated_cases - previous_burden) / previous_burden
+    )
+  ) |>
+  ungroup()
+```
+
+The temporal analysis revealed considerable fluctuations in estimated *P. malariae*
+prevalence across the study countries between 2016 and 2023, with no consistent 
+long-term increasing or decreasing trend. Most countries exhibited a decline in 
+prevalence during the earlier years, followed by a marked increase in 2021 and 
+a subsequent decline towards 2023. The widespread increase observed in 2021 is 
+particularly noteworthy, as it coincides with the period of the COVID-19 pandemic, 
+during which disruptions to malaria prevention, diagnosis and treatment services 
+were reported across several malaria-endemic countries. Although this observation 
+raises the possibility that the pandemic may have indirectly influenced *P. malariae* 
+transmission, our results do not establish a causal relationship. Furthermore, these 
+estimates are restricted to environmentally supported transmission areas, which 
+represent only a proportion of the geographical extent of the study countries. 
+The substantial uncertainty surrounding several estimates and the limited geographical
+coverage should therefore be considered when interpreting these temporal patterns.
+
+
+```{r}
+res  <- 5000
+e    <- ext(vect(grid_sf))
+tmpl <- rast(ext(e$xmin - res/2, e$xmax + res/2, e$ymin - res/2, e$ymax + res/2),
+             resolution = res, crs = "EPSG:3857")      # points sit at cell centres
+
+grid_vect <- vect(grid_sf)
+yrs_pred  <- sort(unique(grid_sf$year))                # 2021, 2022
+
+make_layers <- function(field) {
+  r <- rast(lapply(yrs_pred, function(y)
+    rasterize(grid_vect[grid_vect$year == y], tmpl, field = field)))
+  names(r) <- paste0(field, "_", yrs_pred)
+  r
+}
+
+r_mean            <- make_layers("pred_mean_all")
+r_sd              <- make_layers("pred_sd_all")
+r_lo              <- make_layers("pred_q025_all")
+r_hi              <- make_layers("pred_q975_all")
+r_mean_supported  <- make_layers("pred_mean_supported")
+r_sd_supported    <- make_layers("pred_sd_supported")
+r_lo_supported    <- make_layers("pred_q025_supported")
+r_hi_supported    <- make_layers("pred_q975_supported")
+r_case            <- make_layers("estimated_cases_supported")
+r_case_l          <- make_layers("estimated_cases_lower_supported")
+r_case_u          <- make_layers("estimated_cases_upper_supported")
+r_pop             <- make_layers("population_supported")
+
+# limit raster on the same template
+r_lim <- rasterize(grid_vect[!duplicated(grid_df$cell)], tmpl, field = "limit")
+names(r_lim) <- "limit"
+
+keep_unstable <- r_lim >= 1      # unstable + stable
+keep_stable   <- r_lim == 2      # stable only
+
+mask_by <- function(r, keep) terra::mask(r, keep, maskvalues = FALSE)   # NA where keep is FALSE or NA
+
+r_mean_unst           <- mask_by(r_mean, keep_unstable)
+r_lo_unst             <- mask_by(r_lo,  keep_unstable)
+r_hi_unst             <- mask_by(r_hi, keep_unstable)
+r_mean_unst_supported <- mask_by(r_mean_supported, keep_unstable)
+r_lo_unst_supported   <- mask_by(r_lo_supported, keep_unstable)
+r_hi_unst_supported   <- mask_by(r_hi_supported, keep_unstable)
+r_case_unst           <- mask_by(r_case, keep_unstable)
+r_case_l_unst         <- mask_by(r_case_l, keep_unstable)
+r_case_u_unst         <- mask_by(r_case_u, keep_unstable)
+r_pop_unst            <- mask_by(r_pop, keep_unstable)
+
+r_mean_stab           <- mask_by(r_mean, keep_stable)
+r_lo_stab             <- mask_by(r_lo, keep_stable)
+r_hi_stab             <- mask_by(r_hi, keep_stable)
+r_mean_stab_supported <- mask_by(r_mean_supported, keep_stable)
+r_lo_stab_supported   <- mask_by(r_lo_supported, keep_stable)
+r_hi_stab_supported   <- mask_by(r_hi_supported, keep_stable)
+r_case_stab           <- mask_by(r_case, keep_stable)
+r_case_l_stab         <- mask_by(r_case_l, keep_stable)
+r_case_u_stab         <- mask_by(r_case_u, keep_stable)
+r_pop_stab            <- mask_by(r_pop, keep_stable)
+
+
+plot(r_mean_supported, col = hcl.colors(100, "YlOrRd", rev = TRUE),
+     main = names(r_mean_supported))
+
+unstable_prediction <- c(r_mean_unst, r_lo_unst, r_hi_unst, r_mean_unst_supported,
+                         r_lo_unst_supported, r_hi_unst_supported, r_case_unst, 
+                         r_case_l_unst, r_case_u_unst, r_pop_unst)
+stable_prediction <- c(r_mean_stab, r_lo_stab, r_hi_stab, r_mean_stab_supported,
+                       r_lo_stab_supported, r_hi_stab_supported, r_case_stab,
+                       r_case_l_stab, r_case_u_stab, r_pop_stab)
+
+writeRaster(unstable_prediction, "Outputs/Africa_spatiotemporal_output//pred_pr_pm_unstable_mask.tif", overwrite = TRUE)
+writeRaster(stable_prediction, "Outputs/Africa_spatiotemporal_output/pred_pr_pm_stable_mask.tif",   overwrite = TRUE)
+
+
+r_plot <- aggregate(unstable_prediction, fact = 2, fun = "mean", na.rm = TRUE)   # 10 km
+df_plot <- as.data.frame(r_plot, xy = TRUE) |>
+  tidyr::pivot_longer(starts_with("pred_mean"), names_to = "layer", values_to = "prev") |>
+  mutate(year = sub("pred_mean_all_", "", layer)) |>
+  mutate(year = sub("pred_mean_supported_", "sampled range ", year)) |>
+  filter(!is.na(prev))
+
+africa_3857_country <- africa_3857 |> 
+  group_by(country) |> 
+  summarise(geometry = st_union(geometry))
+
+Africa_prev_1 <- ggplot() +
+  geom_raster(data = df_plot, aes(x, y, fill = prev)) +
+  geom_sf(data = africa_3857_country, fill = NA, colour = "grey30", linewidth = 0.2) +
+  scale_fill_viridis_c(option = "magma", direction = -1, name = "Predicted\nprevalence",
+                       oob = scales::squish, na.value = NA) +
+  facet_wrap(~ year) +
+  coord_sf(crs = 3857) +
+  theme_void()
+
+ggsave("Outputs/Africa_spatiotemporal_output/africa_pr_malariae_map_admin2_level_unstable.png",
+       plot = Africa_prev_1, width = 6, height = 4, dpi = 300)
+
+
+r_plot <- aggregate(stable_prediction, fact = 2, fun = "mean", na.rm = TRUE)   # 10 km
+df_plot <- as.data.frame(r_plot, xy = TRUE) |>
+  tidyr::pivot_longer(starts_with("pred_mean"), names_to = "layer", values_to = "prev") |>
+  mutate(year = sub("pred_mean_all_", "", layer)) |>
+  mutate(year = sub("pred_mean_supported_", "sampled range ", year)) |>
+  filter(!is.na(prev))
+
+Africa_prev_1 <- ggplot() +
+  geom_raster(data = df_plot, aes(x, y, fill = prev)) +
+  geom_sf(data = africa_3857_country, fill = NA, colour = "grey30", linewidth = 0.2) +
+  scale_fill_viridis_c(option = "magma", direction = -1, name = "Predicted\nprevalence",
+                       oob = scales::squish, na.value = NA) +
+  facet_wrap(~ year) +
+  coord_sf(crs = 3857) +
+  theme_void()
+
+ggsave("Outputs/Africa_spatiotemporal_output/africa_pr_malariae_map_admin2_level_stable.png",
+       plot = Africa_prev_1, width = 6, height = 4, dpi = 300)
+```
+
+
+Spatio-temporal distribution of P. malariae prevalence
+
+1. Marked spatial heterogeneity: Prevalence varies considerably across grid cells, 
+with neighbouring areas sometimes showing substantially different predicted values.
+
+2. Localized high-prevalence areas: Higher predicted prevalence (purple shades) 
+is concentrated in particular geographical areas rather than being uniformly 
+distributed across the study region.
+
+3. Changes in spatial distribution over time: The location and extent of high-prevalence 
+areas vary between years. Some areas show reductions, while others retain or 
+develop relatively high predicted prevalence.
+
+4. Persistent geographical differences: Some areas repeatedly show relatively high
+predicted prevalence across multiple periods, suggesting that spatial differences 
+are not entirely transient.
+
+# Weighted prevalence at admin 1 level.
+```{r}
+vect_africa <- vect(africa_3857)
+africa_pr_pm <- crop(stable_prediction, vect_africa)
+africa_pr_pm <- terra::mask(africa_pr_pm, vect_africa)
+africa_pr_pm_df <- terra::extract(africa_pr_pm, vect_africa)
+
+africa_pr_pm_df <- africa_pr_pm_df |> 
+  group_by(ID) |> 
+  summarise(pred_mean_supported_2016             = mean(pred_mean_supported_2016, na.rm = T),
+            pred_mean_supported_2017             = mean(pred_mean_supported_2017, na.rm = T),
+            pred_mean_supported_2018             = mean(pred_mean_supported_2018, na.rm = T),
+            pred_mean_supported_2019             = mean(pred_mean_supported_2019, na.rm = T),
+            pred_mean_supported_2020             = mean(pred_mean_supported_2020, na.rm = T),
+            pred_mean_supported_2021             = mean(pred_mean_supported_2021, na.rm = T),
+            pred_mean_supported_2022             = mean(pred_mean_supported_2022, na.rm = T),
+            pred_mean_supported_2023             = mean(pred_mean_supported_2023, na.rm = T),
+            pred_q025_supported_2016             = mean(pred_q025_supported_2016, na.rm = T),
+            pred_q025_supported_2017             = mean(pred_q025_supported_2017, na.rm = T),
+            pred_q025_supported_2018             = mean(pred_q025_supported_2018, na.rm = T),
+            pred_q025_supported_2019             = mean(pred_q025_supported_2019, na.rm = T),
+            pred_q025_supported_2020             = mean(pred_q025_supported_2020, na.rm = T),
+            pred_q025_supported_2021             = mean(pred_q025_supported_2021, na.rm = T),
+            pred_q025_supported_2022             = mean(pred_q025_supported_2022, na.rm = T),
+            pred_q025_supported_2023             = mean(pred_q025_supported_2023, na.rm = T),
+            pred_q975_supported_2016             = mean(pred_q975_supported_2016, na.rm = T),
+            pred_q975_supported_2017             = mean(pred_q975_supported_2017, na.rm = T),
+            pred_q975_supported_2018             = mean(pred_q975_supported_2018, na.rm = T),
+            pred_q975_supported_2019             = mean(pred_q975_supported_2019, na.rm = T),
+            pred_q975_supported_2020             = mean(pred_q975_supported_2020, na.rm = T),
+            pred_q975_supported_2021             = mean(pred_q975_supported_2021, na.rm = T),
+            pred_q975_supported_2022             = mean(pred_q975_supported_2022, na.rm = T),
+            pred_q975_supported_2023             = mean(pred_q975_supported_2023, na.rm = T),
+            estimated_cases_supported_2016       = mean(estimated_cases_supported_2016, na.rm = T),
+            estimated_cases_supported_2017       = mean(estimated_cases_supported_2017, na.rm = T),
+            estimated_cases_supported_2018       = mean(estimated_cases_supported_2018, na.rm = T),
+            estimated_cases_supported_2019       = mean(estimated_cases_supported_2019, na.rm = T),
+            estimated_cases_supported_2020       = mean(estimated_cases_supported_2020, na.rm = T),
+            estimated_cases_supported_2021       = mean(estimated_cases_supported_2021, na.rm = T),
+            estimated_cases_supported_2022       = mean(estimated_cases_supported_2022, na.rm = T),
+            estimated_cases_supported_2023       = mean(estimated_cases_supported_2023, na.rm = T),
+            estimated_cases_lower_supported_2016 = mean(estimated_cases_lower_supported_2016, na.rm = T),
+            estimated_cases_lower_supported_2017 = mean(estimated_cases_lower_supported_2017, na.rm = T),
+            estimated_cases_lower_supported_2018 = mean(estimated_cases_lower_supported_2018, na.rm = T),
+            estimated_cases_lower_supported_2019 = mean(estimated_cases_lower_supported_2019, na.rm = T),
+            estimated_cases_lower_supported_2020 = mean(estimated_cases_lower_supported_2020, na.rm = T),
+            estimated_cases_lower_supported_2021 = mean(estimated_cases_lower_supported_2021, na.rm = T),
+            estimated_cases_lower_supported_2022 = mean(estimated_cases_lower_supported_2022, na.rm = T),
+            estimated_cases_lower_supported_2023 = mean(estimated_cases_lower_supported_2023, na.rm = T),
+            estimated_cases_upper_supported_2016 = mean(estimated_cases_upper_supported_2016, na.rm = T),
+            estimated_cases_upper_supported_2017 = mean(estimated_cases_upper_supported_2017, na.rm = T),
+            estimated_cases_upper_supported_2018 = mean(estimated_cases_upper_supported_2018, na.rm = T),
+            estimated_cases_upper_supported_2019 = mean(estimated_cases_upper_supported_2019, na.rm = T),
+            estimated_cases_upper_supported_2020 = mean(estimated_cases_upper_supported_2020, na.rm = T),
+            estimated_cases_upper_supported_2021 = mean(estimated_cases_upper_supported_2021, na.rm = T),
+            estimated_cases_upper_supported_2022 = mean(estimated_cases_upper_supported_2022, na.rm = T),
+            estimated_cases_upper_supported_2023 = mean(estimated_cases_upper_supported_2023, na.rm = T),
+            population_supported_2016            = mean(population_supported_2016, na.rm = T),
+            population_supported_2017            = mean(population_supported_2017, na.rm = T),
+            population_supported_2018            = mean(population_supported_2018, na.rm = T),
+            population_supported_2019            = mean(population_supported_2019, na.rm = T),
+            population_supported_2020            = mean(population_supported_2020, na.rm = T),
+            population_supported_2021            = mean(population_supported_2021, na.rm = T),
+            population_supported_2022            = mean(population_supported_2022, na.rm = T),
+            population_supported_2023            = mean(population_supported_2023, na.rm = T),
+            .groups = "drop") |> 
+  mutate(Prevalence_weighted_2016                = estimated_cases_supported_2016/population_supported_2016,
+         Prevalence_weighted_2017                = estimated_cases_supported_2017/population_supported_2017,
+         Prevalence_weighted_2018                = estimated_cases_supported_2018/population_supported_2018,
+         Prevalence_weighted_2019                = estimated_cases_supported_2019/population_supported_2019,
+         Prevalence_weighted_2020                = estimated_cases_supported_2020/population_supported_2020,
+         Prevalence_weighted_2021                = estimated_cases_supported_2021/population_supported_2021,
+         Prevalence_weighted_2022                = estimated_cases_supported_2022/population_supported_2022,
+         Prevalence_weighted_2023                = estimated_cases_supported_2023/population_supported_2023)
+
+
+africa_3857_dat <- africa_3857 |> 
+  mutate(Prevalence_weighted_2016             = africa_pr_pm_df$Prevalence_weighted_2016,
+         Prevalence_weighted_2017             = africa_pr_pm_df$Prevalence_weighted_2017,
+         Prevalence_weighted_2018             = africa_pr_pm_df$Prevalence_weighted_2018,
+         Prevalence_weighted_2019             = africa_pr_pm_df$Prevalence_weighted_2019,
+         Prevalence_weighted_2020             = africa_pr_pm_df$Prevalence_weighted_2020,
+         Prevalence_weighted_2021             = africa_pr_pm_df$Prevalence_weighted_2021,
+         Prevalence_weighted_2022             = africa_pr_pm_df$Prevalence_weighted_2022,
+         Prevalence_weighted_2023             = africa_pr_pm_df$Prevalence_weighted_2023)
+
+# numeric_cols <- names(africa_3857_dat)[sapply(africa_3857_dat, is.numeric)]
+# 
+# for (col in numeric_cols) {
+#   africa_3857_dat <- fill_by_nearest(africa_3857_dat, col)
+# }
+
+df_plot <- africa_3857_dat |>
+  select(all_of(starts_with("Prevalence"))) |>
+  tidyr::pivot_longer(starts_with("Prevalence"), names_to = "layer", values_to = "prev") |>
+  mutate(year = sub("Prevalence_weighted_", "", layer)) |>
+  filter(!is.na(prev))
+
+Africa_prev_1 <- ggplot() +
+  geom_sf(data = df_plot, mapping = aes(fill = prev)) +
+  geom_sf(data = africa_3857_country, fill = NA, colour = "grey30", linewidth = 0.2) +
+  scale_fill_viridis_c(option = "magma", direction = -1, name = "Predicted\nprevalence",
+                       oob = scales::squish, na.value = NA) +
+  facet_wrap(~ year) +
+  coord_sf(crs = 3857) +
+  theme_void()
+
+ggsave("Outputs/Africa_spatiotemporal_output/africa_pr_malariae_map_admin2_aggregated.pdf",
+       plot = Africa_prev_1, width = 6, height = 4, dpi = 300)
+```
+

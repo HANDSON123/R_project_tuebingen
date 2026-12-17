@@ -529,7 +529,7 @@ unbounded <- c("annual_rainfall_2021", "annual_temperature_2021",
                "pop_density_2020", "dist_to_water")
 
 
-ggplot(plot_data %>% filter(Covariate %in% unbounded),
+variation_cov <- ggplot(plot_data %>% filter(Covariate %in% unbounded),
        aes(x = Covariate,
            y = Value)) +
   geom_boxplot(fill = "lightblue") +
@@ -540,8 +540,10 @@ ggplot(plot_data %>% filter(Covariate %in% unbounded),
     axis.text.x = element_text(
       angle = 45,
       hjust = 1
-    )
-  )
+    ))
+
+ggsave("Outputs/africa_output/Country_level/Covariate_variation_unbounded.png",
+       plot = variation_cov, width = 12, height = 10, dpi = 300)
 
 bounded <- c(
   "vegetation_index",
@@ -551,7 +553,7 @@ bounded <- c(
   "lc_cropland",
   "lc_wetland")
 
-ggplot(plot_data %>% filter((Covariate %in% bounded)),
+variation_cov <- ggplot(plot_data %>% filter((Covariate %in% bounded)),
        aes(x = Covariate,
            y = Value)) +
   geom_boxplot(fill = "lightblue") +
@@ -562,24 +564,26 @@ ggplot(plot_data %>% filter((Covariate %in% bounded)),
     axis.text.x = element_text(
       angle = 45,
       hjust = 1
-    )
-  )
+    ))
+
+ggsave("Outputs/africa_output/Country_level/Covariate_variation_bounded.pdf",
+       plot = variation_cov, width = 12, height = 10, dpi = 300)
 
 selected_covariate_final <- c("annual_rainfall_2021", "annual_temperature_2021",
-                              "lc_trees", "lc_water", "dist_to_water", "lc_built",
-                              "pop_density_2020", "PR_Pm_tot")
+                              "dist_to_water", "lc_trees", "pop_density_2020", 
+                              "vegetation_index", "PR_Pm_tot")
 
 spatial_data_cong_1 <- scaled_data[, selected_covariate_final]
 
 plot_data <- spatial_data_cong_1 %>% 
   st_drop_geometry()%>%
   pivot_longer(
-    cols = 1:7,
+    cols = 1:6,
     names_to = "Covariate",
     values_to = "Value")
 
 
-ggplot(plot_data,
+Relationship_cova_outcome <- ggplot(plot_data,
        aes(x = Value,
            y = PR_Pm_tot)) +
   geom_smooth(method = "lm",
@@ -596,3 +600,19 @@ ggplot(plot_data,
     linewidth = 1.1)+
   theme_classic(base_size = 25)+
   labs(x = "Covariates", y = "Prevalence")
+
+ggsave("Outputs/africa_output/Country_level/Covariate_outcome.pdf",
+       plot = Relationship_cova_outcome, width = 12, height = 10, dpi = 300)
+
+cov_summary <- sampled_data_join_sf |> 
+  st_drop_geometry()%>%
+  summarise(across(where(is.numeric),
+                   list(IQR = ~ IQR(.x, na.rm = TRUE),
+                        SD  = ~ sd(.x, na.rm = TRUE),
+                        min = ~ min(.x, na.rm = TRUE),
+                        max = ~ max(.x, na.rm = TRUE)),
+                   .names = "{.col}__{.fn}")) %>%
+  pivot_longer(everything(),
+               names_to = c("covariate", "stat"),
+               names_sep = "__") %>%
+  pivot_wider(names_from = stat, values_from = value)

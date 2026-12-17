@@ -300,6 +300,7 @@ ggplot() +
   ggtitle("Mesh for Africa with Boundary")
 ```
 
+
 ```{r}
 spde_Africa <- inla.spde2.pcmatern(
   mesh = mesh_Africa,
@@ -327,8 +328,6 @@ for (var in vars_to_scale) {
   # Apply the scaling to the observed data
   sampled_data_join_sf[[var]] <- (sampled_data_join_sf[[var]] - mean_val) / sd_val
 }
-
-
 ```
 
 
@@ -404,6 +403,7 @@ candidate_models <- list(
     "lc_trees"))
 ```
 
+
 ```{r}
 make_effects <- function(d, covariates) {
   e <- data.frame(intercept = rep(1, nrow(d)))
@@ -419,7 +419,8 @@ make_formula <- function(covariates, type = c("linear", "nonlinear")) {
   rhs <- if (type == "linear") {
     paste(covariates, collapse = " + ")
   } else {
-    paste0("f(", covariates, "_id, model = 'rw2')", collapse = " + ")
+    rw2_prior <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+    paste0("f(", covariates, "_id, model = 'rw2', scale.model = TRUE, hyper = rw2_prior)", collapse = " + ")
   }
   as.formula(paste("y ~ -1 + intercept +", rhs, "+ f(spatial, model = spde)"))
 }
@@ -432,19 +433,20 @@ fit_full_model <- function(data, covariates, mesh, spde, s.index,
   A <- inla.spde.make.A(mesh, loc = as.matrix(d[, c("lon", "lat")]))
 
   stk <- inla.stack(
-    data    = list(y = d$Number_of_infected_tot_pf,
+    data    = list(y = d$Number_of_infected_tot_pm,
                    Ntrials = d$Number_of_participant_tot),
     A       = list(A, 1),
     effects = list(spatial = s.index, make_effects(d, covariates)),
     tag     = "est")
 
   fit <- inla(make_formula(covariates, type),
-              family  = "binomial",
+              family  = "betabinomial",
               data    = inla.stack.data(stk),
               Ntrials = inla.stack.data(stk)$Ntrials,
               control.predictor = list(A = inla.stack.A(stk), compute = TRUE),
               control.fixed     = list(mean = 0, prec = 1,
-                           mean.intercept = qlogis(0.03)),
+                           mean.intercept = qlogis(0.03),
+                           prec.intercept = 1),
               control.compute   = list(dic = TRUE, waic = TRUE, cpo = TRUE),
               num.threads = "1:1")
 
@@ -519,11 +521,12 @@ run_cv <- function(data, covariates, mesh, spde, s.index,
       effects = list(spatial = s.index, make_effects(test, covariates)), tag = "pred")
     stk <- inla.stack(stack.est, stack.pred)
 
-    fit <- inla(formula, family = "binomial",
+    fit <- inla(formula, family = "betabinomial",
                 data = inla.stack.data(stk), Ntrials = inla.stack.data(stk)$Ntrials,
                 control.predictor = list(A = inla.stack.A(stk), compute = TRUE, link = 1),
                 control.fixed = list(mean = 0, prec = 1,
-                           mean.intercept = qlogis(0.3)),
+                           mean.intercept = qlogis(0.03),
+                           prec.intercept = 1),
                 control.compute = list(config = TRUE),
                 num.threads = "1:1",
                 control.inla = list(control.vb = list(enable = FALSE)))
@@ -641,7 +644,7 @@ result_final2 <- result_final1 %>%
 
 Model_selec <- ggplot(result_final2, aes(x = est, y = Model_ordered, colour = Best)) +
   geom_errorbarh(aes(xmin = lower, xmax = upper),
-    height = 0.2,
+    width  = 0.2,
     linewidth = 0.8) +
   geom_point(size = 3) +
   facet_wrap(~ metric, scales = "free_x") +
@@ -651,216 +654,170 @@ Model_selec <- ggplot(result_final2, aes(x = est, y = Model_ordered, colour = Be
   theme(strip.text = element_text(face = "bold"),
     panel.grid.minor = element_blank())
 
-ggsave("Outputs/gab_output/Model_selection_criterials_PF.png",
-       plot = Model_selec, width = 6, height = 4, dpi = 300)
+ggsave("Outputs/africa_output/Country_level/Model_selection_criterials_pm.png",
+       plot = Model_selec, width = 14, height = 8, dpi = 300)
 ```
 
 
 
 ```{r}
+################################################################################
+#                 Linear model for P. malariae                                 #
+################################################################################
 
-grid_sf_africa <- st_read("data/Africa_data/Country_level_data/grid_data_for_prediction_sf.gpkg")
+nl_vars <- c(
+    "annual_temperature_2021",
+    "pop_density_2020",
+    "vegetation_index",
+    "dist_to_water",
+    "lc_trees")
+
+n_dat <- nrow(sampled_data_join_sf)
 
 for (var in vars_to_scale) {
   mean_val <- scaling_stats[[var]]["mean"]
   sd_val   <- scaling_stats[[var]]["sd"]
   
   grid_sf_africa[[var]] <- (grid_sf_africa[[var]] - mean_val) / sd_val
+  }
+
+# Flag cells inside or outside the sampled range
+
+for (v in nl_vars) {
+  rng <- range(sampled_data_join_sf[[v]], na.rm = TRUE)
+  sampled_data_join_sf[[paste0(v, "_raw")]] <- sampled_data_join_sf[[v]]
+  grid_sf_africa[[paste0(v, "_raw")]]    <- grid_sf_africa[[v]]   # keep the real values
+  
+  grid_sf_africa[[paste0(v, "_extrap")]] <- grid_sf_africa[[v]] < rng[1] | grid_sf_africa[[v]] > rng[2]
+
+  grid_sf_africa[[v]] <- pmin(pmax(grid_sf_africa[[v]], rng[1]), rng[2])
 }
 
-A_est <- inla.spde.make.A(mesh, loc = coords_Africa)
+# One overall flag: TRUE only if the cell is inside the range for ALL covariates
+extrap_cols <- paste0(nl_vars, "_extrap")
+grid_sf_africa$in_range <- !apply(st_drop_geometry(grid_sf_africa)[, extrap_cols], 1, any)
 
+# How much of the country is supported?
+colMeans(st_drop_geometry(grid_sf_africa)[, extrap_cols])   # share extrapolated, per covariate
+mean(grid_sf_africa$in_range)                               # share fully supported
 
-effects_elevation      <- data.frame(
-  intercept             = 1,
-  elevation             = sampled_data_join_sf$elevation,
-  vegetation_index      = sampled_data_join_sf$vegetation_index,
-  pop_density_2020      = sampled_data_join_sf$pop_density_2020,
-  dist_to_water         = sampled_data_join_sf$dist_to_water,
-  lc_water              = sampled_data_join_sf$lc_water,
-  lc_trees              = sampled_data_join_sf$lc_trees,
-  lc_built              = sampled_data_join_sf$lc_built,
-  lc_cropland           = sampled_data_join_sf$lc_cropland,
-  lc_wetland            = sampled_data_join_sf$lc_wetland
-  # annual_ITN_usage_2021 = sf_data$annual_ITN_usage_2021
-)
+raw_vars <- paste0(nl_vars, "_raw")
 
-stk_est_elevation <- inla.stack(
-  data = list(
-    y       = sampled_data_join_sf$Number_of_infected_tot_pm,
-    Ntrials = sampled_data_join_sf$Number_of_participant_tot),
-  A = list(A_est, 1),
-  effects = list(spatial = 1:spde$n.spde, effects_elevation),
-  tag = "est")
+# n_nodes <- 5
+# 
+# snap <- function(x, nodes) nodes[max.col(-abs(outer(x, nodes, "-")))]
+# 
+# for (v in nl_vars) {
+#   nodes <- unique(quantile(sampled_data_join_sf[[v]], probs = seq(0, 1, length.out = n_nodes), na.rm = TRUE))
+#   sampled_data_join_sf[[paste0(v, "_id")]] <- snap(sampled_data_join_sf[[v]], nodes)
+#   grid_sf_africa[[paste0(v, "_id")]]    <- snap(grid_sf_africa[[v]],    nodes)
+# }
+# 
+# 
+# sapply(paste0(nl_vars, "_id"), function(x)
+#   length(unique(c(sampled_data_join_sf[[x]], grid_sf_africa[[x]]))))
+# 
+# 
+# id_vars <- paste0(nl_vars, "_id")
 
-formula_elevation <- y ~ 
-  -1 +
-  intercept +
-  elevation + vegetation_index + pop_density_2020 + dist_to_water +
-  lc_water + lc_trees + lc_built + lc_cropland + lc_wetland + 
-  f(spatial, model = spde)
+A_est  <- inla.spde.make.A(mesh_Africa, loc = st_coordinates(sampled_data_join_sf))
+A_pred <- inla.spde.make.A(mesh_Africa, loc = st_coordinates(grid_sf_africa))
+s.index <- inla.spde.make.index("spatial", n.spde = spde_Africa$n.spde)
 
+# raw_vars <- paste0(nl_vars, "_raw")
+# 
+effects_est  <- data.frame(intercept = 1, st_drop_geometry(sampled_data_join_sf)[, nl_vars])
+effects_pred <- data.frame(intercept = 1, st_drop_geometry(grid_sf_africa)[, nl_vars])
 
-A_pred <- inla.spde.make.A(mesh = mesh, loc = st_coordinates(grid_sf_africa))
+# effects_est  <- data.frame(intercept = 1, st_drop_geometry(sampled_data_join_sf)[, raw_vars])
+# effects_pred <- data.frame(intercept = 1, st_drop_geometry(grid_sf_africa)[, raw_vars])
 
-effects_pred <- data.frame(
-    intercept               = 1,
-    elevation               = grid_sf_africa$elevation,
-    vegetation_index        = grid_sf_africa$vegetation_index,
-    pop_density_2020        = grid_sf_africa$pop_density_2020,
-    dist_to_water           = grid_sf_africa$dist_to_water,
-    lc_cropland             = grid_sf_africa$lc_cropland,
-    lc_water                = grid_sf_africa$lc_water,
-    lc_wetland              = grid_sf_africa$lc_wetland,
-    lc_built                = grid_sf_africa$lc_built,
-    lc_trees                = grid_sf_africa$lc_trees)
+# effects_est  <- data.frame(intercept = 1, st_drop_geometry(sampled_data_join_sf)[, id_vars])
+# effects_pred <- data.frame(intercept = 1, st_drop_geometry(grid_sf_africa)[, id_vars])
+
+stk_est <- inla.stack(
+  data    = list(y = sampled_data_join_sf$Number_of_infected_tot_pf,
+                 Ntrials = sampled_data_join_sf$Number_of_participant_tot),
+  A       = list(A_est, 1),
+  effects = list(s.index, effects_est),
+  tag     = "est")
 
 stk_pred <- inla.stack(
-    data = list(y = NA, Ntrials = NA),
-    A = list(A_pred, 1),
-    effects = list(
-      spatial = 1:spde$n.spde,
-      effects_pred),
-    tag = "pred")
+  data    = list(y = NA, Ntrials = rep(1, nrow(grid_sf_africa))),
+  A       = list(A_pred, 1),
+  effects = list(s.index, effects_pred),
+  tag     = "pred")
 
-stk_full <- inla.stack(stk_est_elevation, stk_pred)
-  
+stk_full <- inla.stack(stk_est, stk_pred)
+```
 
-res_elevation <- inla(
-  formula_elevation,
-  family = "betabinomial",
-  data = inla.stack.data(stk_full),
+
+```{r}
+
+formula <- y ~ -1 + intercept + annual_temperature_2021 + vegetation_index + 
+  dist_to_water + pop_density_2020 + lc_trees + 
+  f(spatial, model = spde_Africa)
+
+res_inla <- inla(
+  formula,
+  family  = "betabinomial",
+  data    = inla.stack.data(stk_full),
   Ntrials = inla.stack.data(stk_full)$Ntrials,
-  control.predictor = list(
-    A = inla.stack.A(stk_full),
-    compute = TRUE,
-    link    = 1
-  ),
-  control.fixed = list(
-    mean = 0,
-    prec = 0.2
-  ),
-  control.compute = list(dic = TRUE, waic = TRUE, cpo = TRUE,
-    config = TRUE)
-)
-
+  control.predictor = list(A = inla.stack.A(stk_full), compute = TRUE, link = 1),
+  control.fixed     = list(mean = 0, prec = 1,
+                           mean.intercept = qlogis(0.3),
+                           prec.intercept = 1),
+  control.compute   = list(config = TRUE),
+  verbose = TRUE)          # lets you see that it is progressing
 
 pred_idx <- inla.stack.index(stk_full, "pred")$data
 
-eta_mat <- inla.posterior.sample.eval(
-  function() APredictor[pred_idx],
-  inla.posterior.sample(100, res_elevation))
+samples <- inla.posterior.sample(500, res_inla, seed = 123L)
 
+eta_mat  <- inla.posterior.sample.eval(function() APredictor[pred_idx], samples)
 prob_mat <- plogis(eta_mat)
 
-pred_mean <- rowMeans(prob_mat)
-pred_sd   <- apply(prob_mat, 1, sd)
-pred_q05  <- apply(prob_mat, 1, quantile, 0.025)
-pred_q95  <- apply(prob_mat, 1, quantile, 0.975)
+
+# eta_mat <- inla.posterior.sample.eval(
+#   function() APredictor[pred_idx],
+#   inla.posterior.sample(100, res_inla))
+# 
+# prob_mat <- plogis(eta_mat)
+
+pred_mean  <- rowMeans(prob_mat)
+pred_sd    <- apply(prob_mat, 1, sd)
+pred_q025  <- apply(prob_mat, 1, quantile, 0.025)
+pred_q975  <- apply(prob_mat, 1, quantile, 0.975)
 
 
 grid_sf_africa$pred_mean <- pred_mean
+grid_sf_africa$mean_pr   <- res_inla$summary.fitted.values$mean[pred_idx]
 grid_sf_africa$pred_sd   <- pred_sd
-grid_sf_africa$pred_q05  <- pred_q05
-grid_sf_africa$pred_q95  <- pred_q95
+grid_sf_africa$pred_q025  <- pred_q025
+grid_sf_africa$pred_q975  <- pred_q975
+
+grid_sf_africa_1 <- grid_sf_africa |> 
+  mutate(pred_mean_in  = ifelse(in_range, pred_mean, NA),
+         pred_q025_in  = ifelse(in_range, pred_q025, NA),
+         pred_q975_in  = ifelse(in_range, pred_q975, NA),
+         pred_mean_out = ifelse(!in_range, pred_mean, NA),
+         pred_q025_out = ifelse(!in_range, pred_q025, NA),
+         pred_q975_out = ifelse(!in_range, pred_q975, NA))
+
+select_cols <- c("pred_mean", "pred_q025", "pred_q975", "pred_mean_in", "pred_q025_in",
+                 "pred_q975_in", "pred_mean_out", "pred_q025_out", "pred_q975_out", "in_range", "geom")
+grid_sf_africa_2 <- grid_sf_africa_1 |> 
+  select(all_of(select_cols))
 
 
 
-# n_tiles <- 100
-# tile_id <- cut(seq_len(nrow(grid_sf_africa)),
-#                breaks = n_tiles,
-#                labels = FALSE)
-# 
-# pred_mean <- numeric(nrow(grid_sf_africa))
-# pred_sd   <- numeric(nrow(grid_sf_africa))
-# pred_q05  <- numeric(nrow(grid_sf_africa))
-# pred_q95  <- numeric(nrow(grid_sf_africa))
-# 
-# for(tile in seq_len(n_tiles)){
-#   cat("Tile", tile, "of", n_tiles, "\n")
-# 
-#   idx <- which(tile_id == tile)
-#   grid_tile <- grid_sf_africa[idx, ]
-# 
-#   A_pred <- inla.spde.make.A(
-#     mesh = mesh,
-#     loc = st_coordinates(grid_tile)
-#   )
-# 
-#   effects_pred <- data.frame(
-#     intercept               = 1,
-#     elevation               = grid_tile$elevation,
-#     vegetation_index        = grid_tile$vegetation_index,
-#     pop_density_2020        = grid_tile$pop_density_2020,
-#     dist_to_water           = grid_tile$dist_to_water,
-#     lc_cropland             = grid_tile$lc_cropland,
-#     lc_water                = grid_tile$lc_water,
-#     lc_wetland              = grid_tile$lc_wetland,
-#     lc_built                = grid_tile$lc_built,
-#     lc_trees                = grid_tile$lc_trees)
-# 
-#   stk_pred <- inla.stack(
-#     data = list(y = NA, Ntrials = NA),
-#     A = list(A_pred, 1),
-#     effects = list(
-#       spatial = 1:spde$n.spde,
-#       effects_pred
-#     ),
-#     tag = "pred"
-#   )
-# 
-#   stk_full <- inla.stack(stk_est_elevation, stk_pred)
-#   
-#   
-#   res_tile <- inla(
-#     formula_elevation,
-#     family = "betabinomial",
-#     data = inla.stack.data(stk_full),
-#     Ntrials = inla.stack.data(stk_full)$Ntrials,
-# 
-#     control.predictor = list(
-#       A = inla.stack.A(stk_full),
-#       compute = TRUE,
-#       link = 1
-#     ),
-# 
-#     control.mode = list(
-#       theta = res_elevation$mode$theta,
-#       restart = FALSE
-#     ),
-# 
-#     control.compute = list(config = TRUE)
-#   )
-# 
-#   pred_idx <- inla.stack.index(stk_full, "pred")$data
-# 
-#   eta_mat <- inla.posterior.sample.eval(
-#     function() APredictor[pred_idx],
-#     inla.posterior.sample(100, res_tile)
-#   )
-# 
-#   prob_mat <- plogis(eta_mat)
-# 
-#   pred_mean[idx] <- rowMeans(prob_mat)
-#   pred_sd[idx]   <- apply(prob_mat, 1, sd)
-#   pred_q05[idx]  <- apply(prob_mat, 1, quantile, 0.025)
-#   pred_q95[idx]  <- apply(prob_mat, 1, quantile, 0.975)
-# 
-#   gc()
-# }
-# 
-# grid_sf_africa$pred_mean <- pred_mean
-# grid_sf_africa$pred_sd   <- pred_sd
-# grid_sf_africa$pred_q05  <- pred_q05
-# grid_sf_africa$pred_q95  <- pred_q95
-
-res_elevation$summary.fixed
+res_inla$summary.fixed
 
 fixed_effects <- data.frame(
-  Covariate = rownames(res_elevation$summary.fixed),
-  Mean = res_elevation$summary.fixed$mean,
-  Lower95 = res_elevation$summary.fixed$`0.025quant`,
-  Upper95 = res_elevation$summary.fixed$`0.975quant`
+  Covariate = rownames(res_inla$summary.fixed),
+  Mean = res_inla$summary.fixed$mean,
+  Lower95 = res_inla$summary.fixed$`0.025quant`,
+  Upper95 = res_inla$summary.fixed$`0.975quant`
 )
 
 
@@ -885,16 +842,26 @@ Model_selec <- ggplot(fixed_effects, aes(x = Mean, y = Covariate)) +
   )
 
 
-ggsave("Outputs/africa_output/Model_summary_pm.pdf",
+ggsave("Outputs/africa_output/Country_level/Model_summary_pf_pcr.png",
        plot = Model_selec, width = 6, height = 4, dpi = 300)
+
+
+# P(beta < 0) for each fixed effect
+p_neg <- sapply(model$marginals.fixed, function(m) inla.pmarginal(0, m))
+p_pos <- 1 - p_neg
+
+post_prob <- data.frame(
+  covariate = names(p_neg),
+  P_negative = round(p_neg, 3),
+  P_positive = round(p_pos, 3))
 
 ```
 
 
 ```{r}
-#rasterize the predicted prevalence
+# rasterize the predicted prevalence
 
-v1 <- vect(grid_sf_africa)
+v1 <- vect(grid_sf_africa_2)
 
 template <- rast(
   ext = ext(v1),
@@ -905,355 +872,14 @@ template <- rast(
 grid_sf_africa_raster <- rasterize(
   v1,
   template,
-  field = c("pred_mean", "pred_q05", "pred_q95"))
+  field = c("pred_mean", "pred_q025", "pred_q975", "pred_mean_in", "pred_q025_in",
+            "pred_q975_in", "pred_mean_out", "pred_q025_out", "pred_q975_out"))
+
+writeRaster(
+  grid_sf_africa_raster,
+  filename = "Outputs/africa_output/Country_level/Pf_pr_estimated/grid_sf_africa_raster_without_range_pcr.tif",
+  overwrite = TRUE)
 
 terra::plot(grid_sf_africa_raster)
 ```
 
-```{r}
-vect_cmr <- vect(shp_cmr %>% st_transform(3857))
-vect_gab <- vect(shp_gab %>% st_transform(3857))
-vect_ben <- vect(shp_ben %>% st_transform(3857))
-vect_con <- vect(shp_con %>% st_transform(3857))
-
-ben_pr_pm <- crop(grid_sf_africa_raster, vect_ben)
-ben_pr_pm <- mask(ben_pr_pm, vect_ben)
-ben_pr_pm_df <- terra::extract(ben_pr_pm, vect_ben)
-ben_pr_pm_df <- ben_pr_pm_df %>% 
-  group_by(ID) %>% 
-  mutate(pred_mean = mean(pred_mean, na.rm = TRUE),
-         pred_q05  = mean(pred_q05, na.rm = TRUE),
-         pred_q95  = mean(pred_q95, na.rm = TRUE),
-         CI_width  = pred_q95 - pred_q05) %>% 
-  ungroup() %>% 
-  distinct()
-
-ben_pr_pm_shp <- shp_ben %>% 
-  mutate(PmPR     = ben_pr_pm_df$pred_mean,
-         PmPR_L   = ben_pr_pm_df$pred_q05,
-         PmPR_U   = ben_pr_pm_df$pred_q95,
-         CI_width = ben_pr_pm_df$CI_width)
-
-
-cmr_pr_pm <- crop(grid_sf_africa_raster, vect_cmr)
-cmr_pr_pm <- mask(cmr_pr_pm, vect_cmr)
-cmr_pr_pm_df <- terra::extract(cmr_pr_pm, vect_cmr)
-cmr_pr_pm_df <- cmr_pr_pm_df %>% 
-  group_by(ID) %>% 
-  mutate(pred_mean = mean(pred_mean, na.rm = TRUE),
-         pred_q05  = mean(pred_q05, na.rm = TRUE),
-         pred_q95  = mean(pred_q95, na.rm = TRUE),
-         CI_width  = pred_q95 - pred_q05)%>% 
-  ungroup() %>% 
-  distinct()
-
-cmr_pr_pm_shp <- shp_cmr %>% 
-  mutate(PmPR     = cmr_pr_pm_df$pred_mean,
-         PmPR_L   = cmr_pr_pm_df$pred_q05,
-         PmPR_U   = cmr_pr_pm_df$pred_q95,
-         CI_width = cmr_pr_pm_df$CI_width)
-
-gab_pr_pm <- crop(grid_sf_africa_raster, vect_gab)
-gab_pr_pm <- mask(gab_pr_pm, vect_gab)
-gab_pr_pm_df <- terra::extract(gab_pr_pm, vect_gab)
-gab_pr_pm_df <- gab_pr_pm_df %>% 
-  group_by(ID) %>% 
-  mutate(pred_mean = mean(pred_mean, na.rm = TRUE),
-         pred_q05  = mean(pred_q05, na.rm = TRUE),
-         pred_q95  = mean(pred_q95, na.rm = TRUE),
-         CI_width  = pred_q95 - pred_q05)%>% 
-  ungroup() %>% 
-  distinct()
-
-
-gab_pr_pm_shp <- shp_gab %>% 
-  mutate(PmPR     = gab_pr_pm_df$pred_mean,
-         PmPR_L   = gab_pr_pm_df$pred_q05,
-         PmPR_U   = gab_pr_pm_df$pred_q95,
-         CI_width = gab_pr_pm_df$CI_width)
-
-cong_pr_pm <- crop(grid_sf_africa_raster, vect_con)
-cong_pr_pm <- mask(cong_pr_pm, vect_con)
-cong_pr_pm_df <- terra::extract(cong_pr_pm, vect_con)
-cong_pr_pm_df <- cong_pr_pm_df %>% 
-  group_by(ID) %>% 
-  mutate(pred_mean = mean(pred_mean, na.rm = TRUE),
-         pred_q05  = mean(pred_q05, na.rm = TRUE),
-         pred_q95  = mean(pred_q95, na.rm = TRUE),
-         CI_width  = pred_q95 - pred_q05)%>% 
-  ungroup() %>% 
-  distinct()
-
-cong_pr_pm_shp <- shp_con %>% 
-  mutate(PmPR     = cong_pr_pm_df$pred_mean,
-         PmPR_L   = cong_pr_pm_df$pred_q05,
-         PmPR_U   = cong_pr_pm_df$pred_q95,
-         CI_width = cong_pr_pm_df$CI_width)
-
-```
-
-# Visualization of the raster
-```{r}
-ben_raster1 <- ggplot(shp_ben) +
-  geom_spatraster(data = ben_pr_pm,
-                  mapping = aes(fill = pred_mean))+
-  geom_sf(fill = NA)+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    na.value = "transparent",
-    name = "annual prevalence of P. f")+
-  theme_void()+
-  labs(title = "annual prevalence of P. f in Benin using COMAL data")
-
-
-ggsave("Outputs/ben_output/Pf_pr_estimated/2021_benin_pf.png",
-       plot = ben_raster1, width = 6, height = 4, dpi = 300)
-
-ben_pr_pm$CI_width <- ben_pr_pm$pred_q95 - ben_pr_pm$pred_q05
-
-ben_raster2 <- ggplot(shp_ben) +
-  geom_spatraster(data = ben_pr_pm,
-                  mapping = aes(fill = CI_width))+
-  geom_sf(fill = NA)+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    na.value = "transparent",
-    name = "Credible interval width")+
-  theme_void()+
-  labs(title = "Prevalence estimates uncertainty")
-
-
-ggsave("Outputs/ben_output/Pf_pr_estimated/2021_benin_pf_uncertainty.png",
-       plot = ben_raster2, width = 6, height = 4, dpi = 300)
-
-
-cmr_raster1 <- ggplot(shp_cmr) +
-  geom_spatraster(data = cmr_pr_pm,
-                  mapping = aes(fill = pred_mean))+
-  geom_sf(fill = NA)+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    na.value = "transparent",
-    name = "annual prevalence of P. f")+
-  theme_void()+
-  labs(title = "annual prevalence of P. f in Cameroon using COMAL data")
-
-
-ggsave("Outputs/cmr_output/Pf_pr_estimated/2021_cameroon_pf.png",
-       plot = cmr_raster1, width = 6, height = 4, dpi = 300)
-
-cmr_pr_pm$CI_width <- cmr_pr_pm$pred_q95 - cmr_pr_pm$pred_q05
-
-cmr_raster2 <- ggplot(shp_cmr) +
-  geom_spatraster(data = cmr_pr_pm,
-                  mapping = aes(fill = CI_width))+
-  geom_sf(fill = NA)+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    na.value = "transparent",
-    name = "Credible interval width")+
-  theme_void()+
-  labs(title = "Prevalence estimates uncertainty")
-
-
-ggsave("Outputs/cmr_output/Pf_pr_estimated/2021_cameroon_pf_uncertainty.png",
-       plot = cmr_raster2, width = 6, height = 4, dpi = 300)
-
-
-gab_raster1 <- ggplot(shp_gab) +
-  geom_spatraster(data = gab_pr_pm,
-                  mapping = aes(fill = pred_mean))+
-  geom_sf(fill = NA)+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    na.value = "transparent",
-    name = "annual prevalence of P. f")+
-  theme_void()+
-  labs(title = "annual prevalence of P. f in Gabon using COMAL data")
-
-
-ggsave("Outputs/gab_output/Pf_pr_estimated/2021_gabon_pf.png",
-       plot = gab_raster1, width = 6, height = 4, dpi = 300)
-
-gab_pr_pm$CI_width <- gab_pr_pm$pred_q95 - gab_pr_pm$pred_q05
-
-gab_raster2 <- ggplot(shp_gab) +
-  geom_spatraster(data = gab_pr_pm,
-                  mapping = aes(fill = CI_width))+
-  geom_sf(fill = NA)+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    na.value = "transparent",
-    name = "Credible interval width")+
-  theme_void()+
-  labs(title = "Prevalence estimates uncertainty")
-
-
-ggsave("Outputs/gab_output/Pf_pr_estimated/2021_gabon_pf_uncertainty.png",
-       plot = gab_raster2, width = 6, height = 4, dpi = 300)
-
-
-cong_raster1 <- ggplot(shp_con) +
-  geom_spatraster(data = cong_pr_pm,
-                  mapping = aes(fill = pred_mean))+
-  geom_sf(fill = NA)+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    na.value = "transparent",
-    name = "annual prevalence of P. f")+
-  theme_void()+
-  labs(title = "annual prevalence of P. f in Congo using COMAL data")
-
-
-ggsave("Outputs/cong_output/Pf_pr_estimated/2021_congo_pf.png",
-       plot = cong_raster1, width = 6, height = 4, dpi = 300)
-
-cong_pr_pm$CI_width <- cong_pr_pm$pred_q95 - cong_pr_pm$pred_q05
-
-con_raster2 <- ggplot(shp_con) +
-  geom_spatraster(data = cong_pr_pm,
-                  mapping = aes(fill = CI_width))+
-  geom_sf(fill = NA)+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    na.value = "transparent",
-    name = "Credible interval width")+
-  theme_void()+
-  labs(title = "Prevalence estimates uncertainty")
-
-
-ggsave("Outputs/cong_output/Pf_pr_estimated/2021_congo_pf_uncertainty.png",
-       plot = con_raster2, width = 6, height = 4, dpi = 300)
-
-```
-
-```{r}
-ben_admin1 <- ggplot(ben_pr_pm_shp)+
-  geom_sf(mapping = aes(fill = PmPR))+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    limits = c(0, 1),
-    name = "Prevalence of P. falciparum",
-    na.value = "transparent"
-  )+
-  theme_void()+
-  labs(title = "annual prevalence of P. f in Benin using COMAL data")
-
-ggsave("Outputs/ben_output/Pf_pr_estimated/2021_benin_pf_admin_level.png",
-       plot = ben_admin1, width = 6, height = 4, dpi = 300)
-
-ben_admin2 <- ggplot(ben_pr_pm_shp)+
-  geom_sf(mapping = aes(fill = CI_width))+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    limits = c(0, 1),
-    name = "Credible interval width",
-    na.value = "transparent"
-  )+
-  theme_void()+
-  labs(title = "Prevalence estimates uncertainty")
-
-ggsave("Outputs/ben_output/Pf_pr_estimated/2021_benin_pf_admin_level_uncertainty.png",
-       plot = ben_admin2, width = 6, height = 4, dpi = 300)
-
-
-cmr_admin1 <- ggplot(cmr_pr_pm_shp)+
-  geom_sf(mapping = aes(fill = PmPR))+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    limits = c(0, 1),
-    name = "Prevalence of P. falciparum",
-    na.value = "transparent")+
-  theme_void()+
-  labs(title = "annual prevalence of P. f in Cameroon using COMAL data")
-
-ggsave("Outputs/cmr_output/Pf_pr_estimated/2021_cameroon_pf_admin_level.png",
-       plot = cmr_admin1, width = 6, height = 4, dpi = 300)
-
-cmr_admin2 <- ggplot(cmr_pr_pm_shp)+
-  geom_sf(mapping = aes(fill = CI_width))+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    limits = c(0, 1),
-    name = "Credible interval width",
-    na.value = "transparent"
-  )+
-  theme_void()+
-  labs(title = "Prevalence estimates uncertainty")
-
-ggsave("Outputs/cmr_output/Pf_pr_estimated/2021_cameroon_pf_admin_level_uncertainty.png",
-       plot = cmr_admin2, width = 6, height = 4, dpi = 300)
-
-
-gab_admin1 <- ggplot(gab_pr_pm_shp)+
-  geom_sf(mapping = aes(fill = PmPR))+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    limits = c(0, 1),
-    name = "Prevalence of P. falciparum",
-    na.value = "transparent")+
-  theme_void()+
-  labs(title = "annual prevalence of P. f in Gabon using COMAL data")
-
-ggsave("Outputs/gab_output/Pf_pr_estimated/2021_gabon_pf_admin_level.png",
-       plot = gab_admin1, width = 6, height = 4, dpi = 300)
-
-gab_admin2 <- ggplot(gab_pr_pm_shp)+
-  geom_sf(mapping = aes(fill = CI_width))+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    limits = c(0, 1),
-    name = "Credible interval width",
-    na.value = "transparent"
-  )+
-  theme_void()+
-  labs(title = "Prevalence estimates uncertainty")
-
-ggsave("Outputs/gab_output/Pf_pr_estimated/2021_gabon_pf_admin_level_uncertainty.png",
-       plot = gab_admin2, width = 6, height = 4, dpi = 300)
-
-
-con_admin1 <- ggplot(cong_pr_pm_shp)+
-  geom_sf(mapping = aes(fill = PmPR))+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    limits = c(0, 1),
-    name = "Prevalence of P. falciparum",
-    na.value = "transparent")+
-  theme_void()+
-  labs(title = "annual prevalence of P. f in Congo using COMAL data")
-
-ggsave("Outputs/cong_output/Pf_pr_estimated/2021_congo_pf_admin_level.png",
-       plot = con_admin1, width = 6, height = 4, dpi = 300)
-
-con_admin2 <- ggplot(cong_pr_pm_shp)+
-  geom_sf(mapping = aes(fill = CI_width))+
-  scale_fill_stepsn(
-    colours = rev(brewer.pal(5, "RdYlGn")),
-    breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
-    limits = c(0, 1),
-    name = "Credible interval width",
-    na.value = "transparent"
-  )+
-  theme_void()+
-  labs(title = "Prevalence estimates uncertainty")
-
-ggsave("Outputs/cong_output/Pf_pr_estimated/2021_congo_pf_admin_level_uncertainty.png",
-       plot = con_admin2, width = 6, height = 4, dpi = 300)
-
-```

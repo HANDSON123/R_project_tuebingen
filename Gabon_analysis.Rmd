@@ -61,6 +61,78 @@ shp_gabon <- st_read("data/gab_data/gab_shape/gadm41_GAB_2.shp") %>% st_transfor
 
 ```
 
+```{r}
+breaks_pr <- c(0, 0.05, 0.10, 0.20, 0.40, 0.60, 1)
+labels_pr <- c("0–5%", "5–10%", "10–20%", "20–40%", "40–60%", ">60%")
+
+colors_pr <- c(
+  "#ffffcc",  # pale yellow (very low)
+  "#ffeda0",  # light yellow
+  "#feb24c",  # orange
+  "#fd8d3c",  # deep orange
+  "#f03b20",  # red
+  "#bd0026"   # dark red (very high)
+)
+
+spatial_data_gab$PR_Pm_tot <- as.numeric(spatial_data_gab$PR_Pm_tot)
+
+spatial_data_gab$pr_class <- cut(
+  spatial_data_gab$PR_Pm_tot,
+  breaks = breaks_pr,
+  labels = labels_pr,
+  include.lowest = TRUE)
+
+shp_gab <- shp_gabon |> 
+  filter(NAME_2 %in% c("Ogooué et des Lacs", "Komo"))
+
+ggplot() +
+  # Background shapefile
+  geom_sf(data = shp_gab,
+          fill = "white",
+          color = "black",
+          alpha = 0.2) +
+
+  # Prevalence classes
+  geom_sf(data = spatial_data_gab,
+          aes(fill = pr_class,
+              size = Number_of_participant_tot),
+          shape = 21,
+          color = "black",
+          alpha = 0.8) +
+
+  # Colors for prevalence classes
+  scale_fill_manual(
+    values = colors_pr,
+    name = "P. malariae prevalence"
+  ) +
+
+  # Point sizes
+  scale_size_continuous(
+    name = "Number of participants",
+    range = c(1, 6)
+  ) +
+  theme_void()+
+  theme(
+    panel.grid = element_blank(),
+    axis.title = element_blank(),
+    legend.title = element_text(size = 20, face = "bold"),
+    legend.text  = element_text(size = 20),
+    legend.position = "right"
+  )
+
+map <- mapview(shp_gab,
+        col.regions = "white",
+        alpha.regions = 0.2,
+        color = "black") +
+  mapview(spatial_data_gab,
+          zcol = "pr_class",                         # categorical variable
+          cex = "Number_of_participant_tot",
+          col.regions = colors_pr,                   # one color per class
+          layer.name = "P. malariae prevalence",
+          legend = TRUE)
+```
+
+
 
 ```{r}
 
@@ -126,7 +198,7 @@ gabon_union_sp <- as(gabon_union, "Spatial")
 coords_gabon<- coordinates(spatial_data_gab_sp)
 
 
-mesh_gabon <- inla.mesh.2d(
+mesh_gabon <- fmesher::fm_mesh_2d_inla(
   loc      = coords_gabon,
   boundary = inla.sp2segment(gabon_union_sp),
   max.edge = c(25e3, 200e3),   
@@ -878,8 +950,6 @@ stk_full <- inla.stack(stk_est, stk_pred)
 formula <- y ~ -1 + intercept + vegetation_index + dist_to_water + pop_density_2020 +
   f(spatial, model = spde_Gabon)
 
-# formula <- y ~ -1 + intercept + f(spatial, model = spde_Gabon)
-
 res_inla <- inla(
   formula,
   family  = "betabinomial",
@@ -964,10 +1034,6 @@ writeRaster(
   filename = "Outputs/gab_output/Pf_pr_estimated/grid_sf_gabon_raster_without_range_PCR.tif",
   overwrite = TRUE
 )
-
-grid_sf_gabon_raster_pcr <- grid_sf_gabon_raster
-
-grid_sf_gabon_raster$pcr_microscop <- grid_sf_gabon_raster_pcr$pred_mean - grid_sf_gabon_raster$pred_mean
 
 terra::plot(grid_sf_gabon_raster)
 
